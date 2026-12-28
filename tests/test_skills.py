@@ -143,6 +143,58 @@ class TestSkills(unittest.TestCase):
         self.assertFalse(tool.fix_block(soup.p, collections.Counter()))
         self.assertEqual(soup.p.get_text(), "“Đi”, cô nói. “Về đi")
 
+    def run_script(self, name, *args):
+        return subprocess.run([sys.executable, str(SKILLS / "translate-epub" / name), *map(str, args)],
+                              capture_output=True, text=True)
+
+    def test_address_fix_touches_only_pronouns_inside_quotes(self):
+        page = ("<html><body><p>Tôi đáp, “Nhà tôi <i>xa</i> lắm.” Và giờ tôi lại thấy đói.</p>"
+                "<p><i>Tôi mệt.</i></p></body></html>")
+        cases = (
+            ("“Nhà tôi", "“Nhà tao", 0, "Nhà tao <i>xa</i> lắm.” Và giờ tôi"),
+            # The whole paragraph was replaced and the narration went with it.
+            ("“Nhà tôi <i>xa</i> lắm.” Và giờ tôi", "“Nhà tao <i>xa</i> lắm.” Và giờ tao", 1, "ngoài ngoặc kép"),
+            ("<i>Tôi mệt.", "<i>Tao mệt.", 1, "ngoài ngoặc kép"),
+            ("Nhà tôi <i>xa</i>", "Căn nhà tao <i>xa</i>", 1, "không phải đại từ"),
+            ("Nhà tôi <i>xa</i>", "Nhà tao xa", 1, "thẻ"),
+            ("không có câu này", "x", 1, "không tìm thấy"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cache, fixes = Path(tmp, "c.html"), Path(tmp, "sua.tsv")
+            for old, new, code, expected in cases:
+                with self.subTest(new):
+                    cache.write_text(page, encoding="utf-8")
+                    fixes.write_text(f"{old}\t{new}\n", encoding="utf-8")
+                    run = self.run_script("sua_xung_ho.py", cache, fixes)
+                    self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+                    after = cache.read_text(encoding="utf-8")
+                    if code:
+                        self.assertEqual(after, page)
+                        self.assertIn(expected, run.stdout + run.stderr)
+                    else:
+                        self.assertIn(expected, after)
+
+    def test_repeated_terms_missing_from_the_glossary_are_listed(self):
+        body = ("<p>Healing magic is rare. " + "She studied magic daily. " * 6 + "The Saintess smiled. " * 5
+                + "He saw the Saintess again. " * 5 + "A mage waved.</p>")
+        with tempfile.TemporaryDirectory() as tmp:
+            te.make_sample(os.path.join(tmp, "goc.epub"), "en")
+            with zipfile.ZipFile(os.path.join(tmp, "goc.epub")) as z:
+                entries = {n: z.read(n) for n in z.namelist()}
+            entries["OEBPS/chap1.xhtml"] = f"<html><body>{body}</body></html>".encode()
+            with zipfile.ZipFile(os.path.join(tmp, "goc.epub"), "w") as z:
+                for name, data in entries.items():
+                    z.writestr(name, data)
+            glossary = Path(tmp, "glossary.txt")
+            glossary.write_text("healing magic\tma pháp trị liệu\n", encoding="utf-8")
+            out = self.run_script("dem_thuat_ngu.py", tmp).stdout
+            self.assertRegex(out, r"magic\s+6\b.*healing magic")
+            self.assertRegex(out, r"Saintess\s+10\b")
+            self.assertNotIn("mage", out)
+            glossary.write_text("healing magic\ta\nmagic\tb\nSaintess\tc\n", encoding="utf-8")
+            out = self.run_script("dem_thuat_ngu.py", tmp).stdout
+            self.assertNotRegex(out, r"(?m)^\s*(magic|Saintess)\s")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -89,6 +89,8 @@ Chỉ báo "xong" khi cả năm điều đúng: `--compare` đạt, bố cục �
 
 - **Còn điều cần hỏi:** hỏi một lần bằng bảng *vị trí / trước / sau / lý do*, để
   sách ở `books/<ten>/sau.epub`. Được trả lời thì sửa và chạy lại vòng kiểm tra.
+- **Bản trích hay bản thử** (thiếu chương so với mục lục gốc, hoặc `trang-thai.md` ghi
+  vậy): dừng ở `books/`, không giao. Không chắc thì hỏi.
 - **Không còn gì để hỏi:** chép vào `~/Projects/Epub/Light Novel/<Tên bộ>/<Tên bộ>
   - Tập NN.epub` (truyện một tập vào `Truyện lẻ/`), rồi nối nhật ký vào cuối file
   `NHAT-KY-SUA*.md` của bộ đó. Đích đã có file trùng tên thì hỏi, không ghi đè.

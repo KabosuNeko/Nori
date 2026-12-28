@@ -27,21 +27,28 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
    `goc.epub` vào `books/<ten>/goc.sha256`. Chạy
    `translate_epub.py books/<ten>/goc.epub --dry-run --out books/<ten>/dry.epub` và
    `translate_epub.py --text "Hello world"` để biết sách đọc được và backend chạy.
+   So số chương với mục lục gốc (trang mục lục, `toc.ncx`, trang nhà xuất bản). Thiếu
+   chương, dừng giữa chừng không có phần kết, hay có bản dài hơn cùng tên thì đây là **bản
+   trích**; không chắc thì ghi vào lần hỏi một. Bản trích hay bản thử dừng ở `books/`.
    Backend theo lời người dùng, không nói thì để mặc định. Thêm cờ thì dùng cùng
    bộ cờ cho mọi lệnh sau.
 2. **Hiểu truyện.** Đọc [hieu-truyen.md](hieu-truyen.md) rồi làm theo: đọc lướt cả
-   cuốn, tra trang nhà xuất bản và wiki, ghi `books/<ten>/boi-canh.md` tối đa 2 trang,
+   cuốn, tra trang nhà xuất bản và wiki, ghi `books/<ten>/boi-canh.md` dưới 1.000 từ,
    có mục "Không được lộ". Tập sau của một bộ thì chỉ bổ sung phần mới.
 3. **Soạn file hỗ trợ** trong `books/<ten>/`, chắt từ `boi-canh.md`; tool tự nạp
    theo tên, còn `boi-canh.md` không đưa cho tool. Định dạng ở mục
    "File hỗ trợ" của `README.md`.
    - `glossary.txt`: chạy `--build-glossary books/<ten>/glossary.txt`, rồi đọc và sửa.
+     Từ gốc xuất hiện nhiều phải có mục riêng, không chỉ có cụm chứa nó: có `healing magic`
+     thì phải có `magic`. Đếm từ lặp nhiều mà còn thiếu:
+     `.venv/bin/python .agents/skills/translate-epub/dem_thuat_ngu.py books/<ten>`. Thêm mục
+     cho thuật ngữ thật, bỏ qua từ thường.
    - `cast.txt`: mỗi dòng một nhân vật, `tên<TAB>mô tả ngắn, xưng hô`. Tool chỉ gửi kèm
      đoạn dịch những dòng có **tên xuất hiện trong đoạn gốc**, nên:
      - Cột tên viết đúng như bản gốc gọi người đó, kể cả khi không phải tên riêng:
        `My little sister`, `The old butler`, không viết `Em gái`, `Ông quản gia`.
      - Người kể ngôi thứ nhất hiếm khi có tên trong đoạn. Vì vậy ghi **cả hai chiều** ở
-       dòng của người kia: `Leon nói với X: xưng .., gọi ..; X nói với Leon: xưng .., gọi ..`,
+       dòng của người kia: `A nói với X: xưng .., gọi ..; X nói với A: xưng .., gọi ..`,
        và `lời kể gọi X là ..`.
      - Xưng hô hay quan hệ đổi giữa truyện: tách thành dòng `@ch1-7 ...` và `@ch8+ ...`
        (đếm theo spine). Dòng không có `@ch` được gửi cho **mọi** chương, nên không được
@@ -67,7 +74,8 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
    gốc/dịch, và mọi điều ghi "chưa chắc" trong `boi-canh.md`. **Dừng chờ trả lời.**
    Nếu người dùng đổi glossary hay xưng hô thì chuyển file `.html` của các chương thử trong cache sang
    `books/<ten>/cache-cu/` để chúng được dịch lại.
-6. **Dịch cả cuốn.** Chạy nền, ghi log. Đứt giữa chừng thì chạy lại đúng lệnh này,
+6. **Dịch cả cuốn.** Chạy lại `dem_thuat_ngu.py` sau khi áp dụng câu trả lời, không còn
+   thuật ngữ nào sót thì mới dịch. Chạy nền, ghi log. Đứt giữa chừng thì chạy lại đúng lệnh này,
    nó chỉ dịch chương thiếu.
 
    ```bash
@@ -76,9 +84,20 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
    ```
 
 7. **Kiểm tra bản dịch** theo vòng lặp dưới đây.
-8. **Format.** Đọc `.agents/skills/format-epub/SKILL.md` và làm đủ, trong thư mục
-   `books/<ten>-format/`, với `ban-dich.epub` làm bản gốc. `--compare` so bản dịch thô
-   với bản đã format; không so được với bản tiếng nước ngoài.
+8. **Ghi trạng thái, rồi format trong phiên mới.** Bản dịch đạt thì ghi
+   `books/<ten>/trang-thai.md`: sách gì, đủ hay bản trích, lệnh dịch đã dùng, kết quả vòng
+   kiểm tra, dòng `Usage:`, số chỗ đã tự sửa, bảng lỗi chữ chờ hỏi. Đừng kéo hội thoại cũ
+   theo:
+   - Có công cụ agent con: giao cho nó đúng một câu "Đọc `books/<ten>/trang-thai.md`, rồi
+     format `books/<ten>/ban-dich.epub` theo skill `format-epub`, làm trong
+     `books/<ten>-format/`". Nhận lại kết quả và gộp phần cần hỏi.
+   - Không có: dừng ở đây, đưa người dùng câu đó để mở phiên mới.
+
+   Khi format, `ban-dich.epub` là bản gốc. `--compare` so bản dịch thô với bản đã format;
+   không so được với bản tiếng nước ngoài.
+
+Để đỡ tốn token: không đọc mã nguồn `translate_epub.py`, không đọc lại file đã đọc, chỉ in
+phần cần xem.
 
 ## Vòng kiểm tra bản dịch
 
@@ -89,12 +108,22 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
 3. Đọc `goc_vi_cache/*.qa.json`: xem lỗi `HIGH` nào chưa được sửa (`*.qa_state.json`
    có `open_high` lớn hơn 0).
 4. Đọc đối chiếu gốc và dịch ở đầu, giữa, cuối sách: xưng hô từng cặp, tên riêng, đoạn
-   sót, giọng kể. Đếm `<i>`, `<b>`, ảnh mỗi chương so với gốc.
+   sót, giọng kể. Đếm `<i>`, `<b>`, ảnh mỗi chương so với gốc. Tìm thêm hai lỗi hay gặp:
+   - câu bị động dịch thiếu "được" hay "bị", đọc thành chủ động;
+   - thuật ngữ, thành ngữ dịch từng chữ.
 
-Xưng hô và thuật ngữ lệch bảng **đã duyệt ở lần hỏi một** là phần đã duyệt: rà từng lời
-thoại của các cặp chính, tự sửa đại từ và thuật ngữ trong file cache `.html` cho đúng bảng,
-không đổi gì khác trong câu, ghi số chỗ vào báo cáo. Sửa xong chạy lại lệnh dịch ở bước 6
-để dựng lại EPUB từ cache.
+**Tự sửa xưng hô** lệch bảng đã duyệt ở lần hỏi một: rà từng lời thoại của các cặp chính.
+Chỉ đổi đại từ **trong ngoặc kép**, không thay cả đoạn, không sửa thẳng vào file. Ghi mỗi
+chỗ một dòng `cụm cũ<TAB>cụm mới` vào `books/<ten>/sua.tsv` rồi chạy:
+
+```bash
+.venv/bin/python .agents/skills/translate-epub/sua_xung_ho.py <file .html trong goc_vi_cache> books/<ten>/sua.tsv
+```
+
+Nó so trước và sau; chữ ngoài ngoặc kép, thẻ, hay từ không phải đại từ bị đổi thì file giữ
+y nguyên và báo dòng sai. Không sửa script để cho qua. Đại từ sai ở lời kể và suy nghĩ
+(ngoài ngoặc kép), thuật ngữ lệch bảng, câu bị động, chỗ dịch từng chữ: **không tự sửa**,
+đưa vào bảng hỏi cuối. Sửa xong chạy lại lệnh dịch ở bước 6 để dựng lại EPUB từ cache.
 
 Lỗi kỹ thuật (thiếu thẻ, link, chương chưa dịch) thì tự sửa hoặc chạy lại. Lỗi phải
 đổi câu chữ thì ghi *vị trí / trước / đề xuất* để hỏi ở cuối. Cùng một lỗi sửa 3 lần
@@ -105,6 +134,9 @@ không được thì dừng và báo.
 Chỉ báo "xong" khi: không thiếu chương, lint không còn `HIGH` (trừ chỗ đang hỏi), và
 đạt mọi điều kiện "Xong" của `format-epub`, gồm cả tự xem ảnh chụp trang. Model không
 xem được ảnh thì ghi "chưa xem trang" và không được báo xong.
+
+**Bản trích, bản thử:** dừng ở `books/`, không chép vào `Light Novel/`, không nối nhật ký
+của kho, kể cả khi mọi phép kiểm tra đều đạt.
 
 Báo cáo cuối thêm dòng `Usage:` trong log để biết chi phí.
 

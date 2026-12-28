@@ -1,7 +1,7 @@
 # Hiểu truyện
 
-Làm trước khi soạn file hỗ trợ. Kết quả là `books/<ten>/boi-canh.md`, **tối đa 2 trang**
-(khoảng 1.000 từ). File này cho người và agent đọc; tool dịch không nạp nó.
+Làm trước khi soạn file hỗ trợ. Kết quả là `books/<ten>/boi-canh.md`, **dưới 1.000 từ**
+(đếm bằng `wc -w`, quá thì cắt bớt tóm tắt và phần đã có trong cast, glossary). File này cho người và agent đọc; tool dịch không nạp nó.
 
 ## 1. Đọc lướt cả cuốn
 
