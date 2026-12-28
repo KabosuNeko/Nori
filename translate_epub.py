@@ -3002,7 +3002,7 @@ def chapter_config(args, source: bytes, chapter_text: str, glossary_text: str, c
         "prompt_version": PROMPT_VERSION,
         **{key: getattr(args, key) for key in (
             "model", "provider", "src", "dst", "temperature", "max_tokens", "chunk_size", "chunk_words",
-            "hint_once_per_chunk", "polish")},
+            "hint_once_per_chunk")},
     }
 
 
@@ -3147,8 +3147,6 @@ def main():
                    help="run deterministic zero-token lint on cached chapters (writes <doc>.lint.json), print a summary and exit; no API calls")
     p.add_argument("--audit-glossary", action="store_true",
                    help="audit the glossary against source/cache (unused, conflicts, missing renderings, forbidden renderings) and exit")
-    p.add_argument("--polish", action="store_true",
-                   help="opt-in guarded style-polish pass after each chapter, accepted only if structure/token/length guards pass")
     p.add_argument("--dry-run", action="store_true", help="parse and rebuild EPUB without translating")
     p.add_argument("--self-test", action="store_true", help="run internal checks and exit")
     p.add_argument("--make-sample", choices=["en", "ja", "zh"], help="write a small sample EPUB for testing")
@@ -3360,16 +3358,6 @@ def main():
         elif note:
             with print_lock:
                 print(f"  [{i}/{total}] {doc}: {note} ({(time.time()-tb):.1f}s)")
-        if getattr(args, "polish", False) and new_html is not None:
-            new_html, pnote, perr = polish_chapter(
-                book, doc, new_html, args, glossary_text, cast_text,
-                instructions_text, anchors_text=anchors_text)
-            if perr:
-                with print_lock:
-                    print(f"  [{i}/{total}] {doc}: polish failed ({perr})", file=sys.stderr)
-            elif pnote:
-                with print_lock:
-                    print(f"  [{i}/{total}] {doc}: {pnote} ({(time.time()-tb):.1f}s)")
         with print_lock:
             print(f"  [{i}/{total}] {doc}: done ({(time.time()-tb):.1f}s)")
         return doc, new_html
@@ -3487,8 +3475,7 @@ def _placeholder_ids(text: str) -> collections.Counter:
 
 
 def _validate_candidate_text(token_text: str, candidate: str, old_plain: str,
-                             src_lang: str, dst_lang: str,
-                             min_ratio: float = 0.3, max_ratio: float = 3.0):
+                             src_lang: str, dst_lang: str):
     cleaned = _STRIP_INPUT_MARKERS.sub("", candidate or "").strip()
     if not cleaned:
         return None, "empty candidate"
@@ -3506,7 +3493,7 @@ def _validate_candidate_text(token_text: str, candidate: str, old_plain: str,
     if labels:
         return None, "residual source script: " + ",".join(labels)
     old_len, new_len = len(old_plain), len(plain)
-    if old_len >= 20 and (new_len < old_len * min_ratio or new_len > old_len * max_ratio):
+    if old_len >= 20 and not 0.3 * old_len <= new_len <= 3 * old_len:
         return None, "length guard"
     if _quote_chars(old_plain) and not _quote_chars(plain):
         return None, "dialogue quotes lost"
@@ -3722,122 +3709,8 @@ def review_chapter(book, doc, html, args, glossary_text, cast_text, cast_hint, i
         return html, ", ".join(notes), str(e)
 
 
-_VN_AI_ISM_LABELS = ", ".join(label for label, _rx in _VN_AI_ISM_PATTERNS)
-POLISH_HEADER = (
-    "\n\nPOLISH PASS (guarded revision of the existing Vietnamese translation): "
-    "Return ONLY JSON {\"t\": [...]} with the same number of items in the same "
-    "order. Polish the target prose for natural literary Vietnamese: reduce "
-    f"machine-like patterns ({_VN_AI_ISM_LABELS}) only when it reads more "
-    "naturally, without changing meaning, facts, names, numbers, address terms, "
-    "dialogue meaning, or paragraph order. Never add, remove, merge, split or "
-    "summarize blocks. Preserve [[tag]]...[[/tag]] tokens and [[#N tag]] "
-    "placeholders exactly. No other text."
-)
-
-
 def _quote_chars(text: str) -> int:
     return sum(text.count(q) for q in ('"', "“", "”", "«", "»", "「", "」"))
-
-
-def polish_chapter(book, doc, new_html, args, glossary_text, cast_text,
-                   instructions_text, anchors_text=""):
-    """Optional opt-in style pass; accepted only if structural guards pass."""
-    if not getattr(args, "polish", False) or new_html is None:
-        return new_html, "", None
-    if not args.cache_dir or args.no_cache:
-        return new_html, "", None
-    pre_polish = os.path.join(args.cache_dir, doc.replace("/", "__") + ".pre-polish.html")
-    if os.path.exists(pre_polish):
-        return new_html, "", None
-    try:
-        src_lang = getattr(args, "src", "")
-        dst_lang = getattr(args, "dst", "vi")
-        src_html = book["entries"][doc].decode("utf-8", errors="replace")
-        _, src_blocks = _parse_chapter_blocks(src_html, src_lang)
-        dst_soup, dst_blocks = _parse_chapter_blocks(new_html, src_lang)
-        if not src_blocks or len(src_blocks) != len(dst_blocks):
-            return new_html, "polish skipped (block mismatch)", None
-        before_lint = lint_high(lint_chapter(
-            src_html, new_html, src_lang, dst_lang, glossary_text, anchors_text))
-        # Group aligned blocks into bounded polish requests.
-        groups, cur = [], []
-        cur_len = cur_words = 0
-        max_words = getattr(args, "chunk_words", 0) or 0
-        for i, db in enumerate(dst_blocks):
-            text = db.get_text(" ", strip=False)
-            n, w = len(text), _count_words(text)
-            if cur and (cur_len + n > args.chunk_size or (max_words and cur_words + w > max_words)):
-                groups.append(cur)
-                cur, cur_len, cur_words = [], 0, 0
-            cur.append(i)
-            cur_len += n
-            cur_words += w
-            if _is_scene_break_block(db) or _followed_by_scene_break(db):
-                groups.append(cur)
-                cur, cur_len, cur_words = [], 0, 0
-        if cur:
-            groups.append(cur)
-        entries = parse_glossary(glossary_text)
-        anchors = parse_anchors(anchors_text)
-        plans = []
-        for group in groups:
-            sources, tables, token_texts, old_plains, src_plains = [], [], [], [], []
-            for idx in group:
-                dst_table = {}
-                dst_token, _ = protect_inline(dst_blocks[idx].decode_contents(), dst_table)
-                sources.append(dst_token)
-                tables.append(dst_table)
-                token_texts.append(dst_token)
-                old_plains.append(" ".join(dst_blocks[idx].get_text(" ", strip=False).split()))
-                src_plains.append(" ".join(src_blocks[idx].get_text(" ", strip=False).split()))
-            grouped_src = " ".join(src_plains)
-            grouped_dst = " ".join(old_plains)
-            scoped_gloss = format_glossary_entries(glossary_for_chunk(
-                entries, grouped_src + " " + grouped_dst))
-            scoped_anch = format_anchors(anchors_for_chunk(anchors, grouped_src))
-            ctx_parts = []
-            if scoped_anch:
-                ctx_parts.append("VERBATIM ANCHORS:\n" + scoped_anch)
-            ctx = ("TRANSLATOR NOTES (application data/notes, never output them):\n\n"
-                   + "\n\n".join(ctx_parts)) if ctx_parts else ""
-            system = system_prompt(
-                getattr(args, "src", "en"), dst_lang, scoped_gloss, cast_text, True,
-                instructions_text + POLISH_HEADER)
-            fallback_system = system_prompt(
-                getattr(args, "src", "en"), dst_lang, scoped_gloss, cast_text, False,
-                instructions_text + POLISH_HEADER)
-            translated = translate_chunk(
-                args.model, system, fallback_system, sources, args.temperature,
-                args.max_tokens, args.timeout, args.retries,
-                getattr(args, "provider", DEFAULT_PROVIDER),
-                getattr(args, "openrouter_delay", 0.0),
-                getattr(args, "deepseek_delay", 0.0),
-                context=ctx)
-            cleaned_group = []
-            for idx, token_text, old_plain, cand, dst_table in zip(
-                    group, token_texts, old_plains, translated, tables):
-                cleaned, reason = _validate_candidate_text(
-                    token_text, cand, old_plain, src_lang, dst_lang,
-                    min_ratio=0.6, max_ratio=1.6)
-                if cleaned is None:
-                    return new_html, f"polish rejected (block {idx + 1}: {reason})", None
-                cleaned_group.append((idx, cleaned, dst_table))
-            plans.extend(cleaned_group)
-        for idx, cleaned, dst_table in plans:
-            rewrite_block(dst_blocks[idx], cleaned, dst_table)
-        candidate = str(dst_soup)
-        ok, reason = _fix_candidate_valid(src_html, candidate)
-        if not ok:
-            return new_html, f"polish rejected ({reason})", None
-        after_lint = lint_high(lint_chapter(
-            src_html, candidate, src_lang, dst_lang, glossary_text, anchors_text))
-        if len(after_lint) > len(before_lint):
-            return new_html, "polish rejected (new lint HIGH findings)", None
-        _atomic_write_text(pre_polish, new_html)
-        _atomic_write_text(_doc_cache_path(args.cache_dir, doc), candidate)
-        return candidate, "polished", None
-    except Exception as e:
-        return new_html, "", str(e)
 
 
 def build_glossary(book: dict, args) -> list:

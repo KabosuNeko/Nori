@@ -2114,64 +2114,7 @@ class TestQaBlockFix(unittest.TestCase):
         self.assertIn("placeholder mismatch", note)
 
 
-class TestPolishAndRobustness(unittest.TestCase):
-    def test_polish_accepts_guarded_and_keeps_pre_polish(self):
-        src = "<html><body><p>He spoke very well.</p></body></html>"
-        old = "<p>Anh ấy đã nói một cách thật hay.</p>"
-        new = "Anh ấy đã nói rất hay và tự nhiên."
-        calls = []
-
-        def fake(model, system, user, temperature, max_tokens, timeout,
-                 json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0):
-            calls.append(json.loads(user))
-            return json.dumps({"t": [new]})
-
-        old_tr = te.translate
-        te.translate = fake
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                te._atomic_write_text(te._doc_cache_path(tmp, "c.xhtml"), old)
-                args = _doc_args(cache_dir=tmp, no_cache=False, polish=True, qa_chapter=False)
-                book = {"entries": {"c.xhtml": src.encode()}}
-                html, note, err = te.polish_chapter(book, "c.xhtml", old, args, "", "", "")
-                self.assertIsNone(err)
-                self.assertEqual(note, "polished")
-                self.assertIn(new, html)
-                self.assertEqual(
-                    open(os.path.join(tmp, "c.xhtml.pre-polish.html"), encoding="utf-8").read(), old)
-                self.assertEqual(
-                    open(te._doc_cache_path(tmp, "c.xhtml"), encoding="utf-8").read(), html)
-                n_before = len(calls)
-                html2, note2, err2 = te.polish_chapter(book, "c.xhtml", html, args, "", "", "")
-                self.assertEqual((note2, err2), ("", None))
-                self.assertEqual(len(calls), n_before)
-        finally:
-            te.translate = old_tr
-
-    def test_polish_rejects_quote_loss(self):
-        src = '<html><body><p>"Hello," she said.</p></body></html>'
-        old = '<p>"Xin chào," cô nói.</p>'
-
-        def fake(model, system, user, temperature, max_tokens, timeout,
-                 json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0):
-            return json.dumps({"t": ["Xin chào, cô nói."]})
-
-        old_tr = te.translate
-        te.translate = fake
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                args = _doc_args(cache_dir=tmp, no_cache=False, polish=True, qa_chapter=False)
-                book = {"entries": {"c.xhtml": src.encode()}}
-                html, note, err = te.polish_chapter(book, "c.xhtml", old, args, "", "", "")
-                self.assertIsNone(err)
-                self.assertEqual(html, old)
-                self.assertIn("polish rejected", note)
-                self.assertFalse(os.path.exists(os.path.join(tmp, "c.xhtml.pre-polish.html")))
-        finally:
-            te.translate = old_tr
-
+class TestRobustness(unittest.TestCase):
     def test_atomic_write_retries_transient_replace_lock(self):
         real_replace = te.os.replace
         calls = []
