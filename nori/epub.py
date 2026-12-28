@@ -121,9 +121,12 @@ def normalize_encoding(book: dict) -> None:
         except ValueError as e:
             uncertain.append(f"{name}: {e}")
             continue
-        if data.startswith((b"\xff\xfe", b"\xfe\xff")) or text.encode("utf-8") != data:
-            head = _DECLARED_RE.sub(lambda m: (m[1] or m[3]) + "utf-8", text[:2048])
-            book["entries"][name] = (head + text[2048:]).encode("utf-8")
+        # A UTF-8 page keeps its bytes; any other label would be wrong once the page is Vietnamese.
+        head = _DECLARED_RE.sub(
+            lambda m: m[0] if (m[2] or m[4]).lower() == "utf-8" else (m[1] or m[3]) + "utf-8", text[:2048])
+        converted = (head + text[2048:]).encode("utf-8")
+        if converted != data:
+            book["entries"][name] = converted
     if uncertain:
         raise ValueError("không chắc bảng mã, sửa khai báo encoding trong bản chép rồi chạy lại: " + "; ".join(uncertain))
 

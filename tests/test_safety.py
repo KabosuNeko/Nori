@@ -114,6 +114,12 @@ class TestDeclaredEncoding(InTempDir):
         self.assertIn("清晨、雪が Snow.", text)
         self.assertIn('charset="utf-8"', text)
 
+    def test_plain_ascii_page_does_not_keep_a_declaration_the_translation_breaks(self):
+        for declared in ("us-ascii", "iso-8859-1", "windows-1252"):
+            source = page("<p>Snow.</p>", declaration=f"<?xml version='1.0' encoding='{declared}'?>").encode("ascii")
+            _result, text = self.translate(source)
+            self.assertIn("encoding='utf-8'", text)
+
     def test_uncertain_encoding_stops_before_the_model(self):
         cases = {"no declaration": page("<p>清晨、雪が Snow.</p>", declaration="").encode("gbk"),
                  "wrong declaration": page("<p>清晨、雪が Snow.</p>").encode("gbk"),
