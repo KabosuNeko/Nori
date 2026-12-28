@@ -333,6 +333,62 @@ def read_epub(path: str) -> dict:
     return {"entries": entries, "spine": spine_names, "opf_name": opf_name, "lang": lang}
 
 
+# Superset codecs: books labelled gb2312 or shift_jis routinely use characters outside them.
+_CODECS = {"gb2312": "gb18030", "gbk": "gb18030", "shift_jis": "cp932", "shift-jis": "cp932", "sjis": "cp932",
+           "utf8": "utf-8", "iso-8859-1": "cp1252", "us-ascii": "utf-8", "ascii": "utf-8"}
+_DECLARED_RE = re.compile(r"""(<\?xml\b[^>]*?\bencoding\s*=\s*["'])([\w.:-]+)|(<meta\b[^>]*?\bcharset\s*=\s*["']?)([\w.:-]+)""",
+                          re.IGNORECASE)
+
+
+def decode_page(data: bytes) -> str:
+    """Text of an HTML page in the encoding it declares; ValueError when that is not certain."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16")
+    for start, codec in ((b"<\0", "utf-16-le"), (b"\0<", "utf-16-be")):
+        if data.startswith(start):
+            return data.decode(codec)
+    declared = _DECLARED_RE.search(data[:2048].decode("latin-1"))
+    name = (declared[2] or declared[4]).lower() if declared else "utf-8"
+    codec = _CODECS.get(name, name)
+    try:
+        as_utf8 = data.decode("utf-8")
+    except UnicodeDecodeError:
+        as_utf8 = None
+    if codec == "utf-8" or (as_utf8 is not None and as_utf8.isascii()):
+        if as_utf8 is None:
+            raise ValueError("không phải UTF-8" + (" như đã khai báo" if declared else ", và trang không khai báo bảng mã"))
+        return as_utf8
+    if as_utf8 is not None:
+        raise ValueError(f"khai báo {name} nhưng đọc bằng UTF-8 cũng được")
+    try:
+        return data.decode(codec)
+    except (LookupError, UnicodeDecodeError):
+        raise ValueError(f"không đọc được bằng bảng mã đã khai báo {name}") from None
+
+
+def normalize_encoding(book: dict) -> None:
+    """Turn every HTML page into UTF-8 in memory; ValueError names the pages that are uncertain.
+
+    Everything after this decodes UTF-8 with replacement, which would silently
+    drop or garble a page in another encoding.
+    """
+    uncertain = []
+    for name in dict.fromkeys([*book["spine"], *book["entries"]]):
+        data = book["entries"].get(name)
+        if data is None or not (name in book["spine"] or name.lower().endswith((".xhtml", ".html", ".htm"))):
+            continue
+        try:
+            text = decode_page(data)
+        except ValueError as e:
+            uncertain.append(f"{name}: {e}")
+            continue
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")) or text.encode("utf-8") != data:
+            head = _DECLARED_RE.sub(lambda m: (m[1] or m[3]) + "utf-8", text[:2048])
+            book["entries"][name] = (head + text[2048:]).encode("utf-8")
+    if uncertain:
+        raise ValueError("không chắc bảng mã, sửa khai báo encoding trong bản chép rồi chạy lại: " + "; ".join(uncertain))
+
+
 def _replace_retry(src: str, dst: str) -> None:
     """os.replace with retries for transient Windows file locks (AV/indexer)."""
     for attempt in range(8):
@@ -3483,6 +3539,7 @@ def main():
 
     try:
         book = read_epub(args.input)
+        normalize_encoding(book)
     except (zipfile.BadZipFile, ValueError, ET.ParseError) as e:
         p.error(f"cannot read epub {args.input}: {e}")
 
