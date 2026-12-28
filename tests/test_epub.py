@@ -80,15 +80,11 @@ class TestWrites(unittest.TestCase):
                 raise PermissionError("locked by antivirus")
             return real_replace(src, dst)
 
-        os.replace = flaky
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp, "out.txt")
-                files.write_text(path, "hello")
-                self.assertEqual(path.read_text(encoding="utf-8"), "hello")
-                self.assertFalse(any(Path(tmp).glob(".tmp-*")))
-        finally:
-            os.replace = real_replace
+        with mock.patch.object(os, "replace", flaky), tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "out.txt")
+            files.write_text(path, "hello")
+            self.assertEqual(path.read_text(encoding="utf-8"), "hello")
+            self.assertFalse(any(Path(tmp).glob(".tmp-*")))
         self.assertEqual(len(calls), 2)
 
     def test_a_disk_error_after_the_rename_is_the_error_reported(self):

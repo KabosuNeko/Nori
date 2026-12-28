@@ -116,7 +116,7 @@ class Prose:
         missing = [n for n in book["spine"] if n not in book["entries"]]
         if missing:
             raise ValueError(f"{path}: spine thiếu file {', '.join(missing)}")
-        self.hashes = {}
+        self.hashes: dict[str, str] = {}
         for name, digest in image_hashes(book["entries"]).items():
             self.hashes.setdefault(digest, name)
         self.shown = set()

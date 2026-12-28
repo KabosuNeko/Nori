@@ -203,7 +203,7 @@ def _note_page(name: str, data: bytes, in_spine: bool, notes) -> None:
     soup = BeautifulSoup(decode_loosely(data), "html.parser")
     for image in soup.find_all(("img", "image")):
         src = image.get("src") or image.get("xlink:href") or image.get("href") or ""
-        if re.match(r"(?:https?:)?//", src):
+        if re.match(r"(?:https?:)?//", str(src)):
             notes["ảnh trên mạng, không có trong sách"].append(f"{name}: {src}")
     if not in_spine:
         return

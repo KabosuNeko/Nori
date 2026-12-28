@@ -91,7 +91,7 @@ def layout_problems(path: Path) -> list:
         if soup is None or soup.find("nav"):
             continue
         paragraphs = soup.find_all("p")
-        breaks = sum(is_scene_break(p) and "br" not in p.get("class", []) for p in paragraphs)
+        breaks = sum(is_scene_break(p) and "br" not in p.get_attribute_list("class") for p in paragraphs)
         empty = sum(not p.get_text(strip=True) and not p.find(["img", "svg", "hr"]) for p in paragraphs)
         if breaks:
             problems.append(f"{name}: ngắt cảnh chưa có class br: {breaks}")

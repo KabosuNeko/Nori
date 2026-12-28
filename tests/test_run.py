@@ -10,6 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from email.message import Message
 from unittest import mock
 
 from helpers import BookCase, FakeModel, make_book, page, read_zip
@@ -307,7 +308,7 @@ class TestNoWastedCalls(RunCase):
         def broke(request, timeout=None):
             calls.append(1)
             raise urllib.error.HTTPError(
-                "u", status, "x", {}, io.BytesIO(json.dumps({"error": {"message": reason}}).encode())
+                "u", status, "x", Message(), io.BytesIO(json.dumps({"error": {"message": reason}}).encode())
             )
 
         with (

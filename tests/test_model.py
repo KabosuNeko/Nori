@@ -9,6 +9,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
@@ -23,13 +24,17 @@ def ok(text="ok", **extra):
 
 
 def http_error(code, message="err", retry_after=None):
-    headers = {"Retry-After": str(retry_after)} if retry_after else {}
+    headers = Message()
+    if retry_after:
+        headers["Retry-After"] = str(retry_after)
     return urllib.error.HTTPError(
         "u", code, "x", headers, io.BytesIO(json.dumps({"error": {"message": message}}).encode())
     )
 
 
 class TestAsk(unittest.TestCase):
+    url = ""
+
     def ask(self, *answers, provider="openrouter", keys=("k",)):
         """Run one ask() against these answers; self.keys lists the key of each request."""
         self.keys, replies = [], iter(answers)

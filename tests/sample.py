@@ -4,7 +4,7 @@ import sys
 import zipfile
 
 
-def make_sample(out_path: str, lang_code: str) -> None:
+def make_sample(out_path, lang_code: str) -> None:
     if lang_code == "ja":
         chapters = [
             ("第一章", "朝、私は目が覚めた。窓の外には<b>雪</b>が降っていた。それがすべての始まりだった。"),

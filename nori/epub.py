@@ -60,12 +60,13 @@ def _package(entries: dict) -> tuple:
     """(name, root) of the OPF."""
     try:
         container = ET.fromstring(entries["META-INF/container.xml"])
-        name = container.find(".//{*}rootfile").get("full-path")
+        rootfile = container.find(".//{*}rootfile")
+        if rootfile is None:
+            raise ValueError("không phải EPUB: container.xml không trỏ tới file OPF nào")
+        name = rootfile.get("full-path", "")
         return name, ET.fromstring(entries[name])
     except KeyError as e:
         raise ValueError(f"không phải EPUB: thiếu {e.args[0]}") from None
-    except AttributeError:
-        raise ValueError("không phải EPUB: container.xml không trỏ tới file OPF nào") from None
     except ET.ParseError as e:
         raise ValueError(f"không phải EPUB: container.xml hoặc OPF hỏng, {e}") from None
 

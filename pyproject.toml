@@ -29,3 +29,8 @@ line-length = 120
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PTH", "RUF"]
 # They call Vietnamese letters and curly quotes look-alikes of ASCII.
 ignore = ["RUF001", "RUF002", "RUF003"]
+
+[[tool.ty.overrides]]
+include = ["tests/**"]
+# soup.p, re.search() and the like: a None there already fails the test, with a clear error.
+rules = { missing-union-attribute = "ignore", not-subscriptable = "ignore" }

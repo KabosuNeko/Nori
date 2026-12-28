@@ -6,6 +6,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 class TestPdf2EpubSplit(unittest.TestCase):
@@ -15,8 +16,7 @@ class TestPdf2EpubSplit(unittest.TestCase):
         import importlib
         import sys
 
-        stubs = {"pymupdf": types.ModuleType("pymupdf"), "ebooklib": types.ModuleType("ebooklib")}
-        stubs["ebooklib"].epub = types.ModuleType("epub")
+        stubs = {"pymupdf": types.ModuleType("pymupdf"), "ebooklib": mock.Mock(epub=types.SimpleNamespace())}
         self._saved = {k: sys.modules.get(k) for k in stubs}
         sys.modules.update(stubs)
         self.p2e = importlib.import_module("nori.pdf")
@@ -80,8 +80,6 @@ class TestPdf2EpubSplit(unittest.TestCase):
         self.assertEqual(self.p2e._strip_series_label("Series - Hồi 1", "Series"), "Hồi 1")
 
     def test_build_epub_writes_atomically(self):
-        mod = self.p2e.epub
-
         class FakeBook:
             def __init__(self):
                 self.toc = ()
@@ -112,18 +110,12 @@ class TestPdf2EpubSplit(unittest.TestCase):
             def add_link(self, *a, **kw):
                 pass
 
-        mod.EpubBook = FakeBook
-        mod.EpubItem = FakeItem
-        mod.EpubHtml = FakeItem
-        mod.EpubNcx = FakeItem
-        mod.EpubNav = FakeItem
-        mod.Link = lambda *a, **kw: None
-
         def boom(path, book, opts):
             Path(path).write_bytes(b"partial")
             raise RuntimeError("write failed")
 
-        mod.write_epub = boom
+        items = dict.fromkeys(("EpubItem", "EpubHtml", "EpubNcx", "EpubNav", "Link"), FakeItem)
+        vars(self.p2e.epub).update(items, EpubBook=FakeBook, write_epub=boom)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, "out.epub")
             out.write_bytes(b"old")

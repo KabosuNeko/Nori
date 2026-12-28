@@ -264,7 +264,7 @@ def build_epub(title: str, author: str, chapters, cover: bytes | None, out_path:
     book.add_item(epub.EpubNcx())
     book.add_item(epub.EpubNav())
 
-    spine = ["nav"]
+    spine: list = ["nav"]
     if cover:
         spine.insert(0, "cover")
     spine += epub_items  # the items themselves, so ebooklib writes the ids of the manifest

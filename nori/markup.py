@@ -244,7 +244,7 @@ def normalize_inline_styles(book: dict) -> int:
             continue
         soup = BeautifulSoup(data, "html.parser")
         for span in soup.find_all("span", style=True):
-            style = span.attrs.pop("style").lower()
+            style = str(span.attrs.pop("style")).lower()
             italic = re.search(r"font-style\s*:\s*(?:italic|oblique)", style)
             # A one-letter bold span is a drop cap, not emphasis.
             bold = re.search(r"font-weight\s*:\s*(?:bold|[6-9]00)", style) and len(span.get_text(strip=True)) > 1

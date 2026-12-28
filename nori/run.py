@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import io
 import sys
 import tempfile
 import time
@@ -63,7 +64,7 @@ def main(argv=None) -> int:
     STOP.clear()
     # A log file must show progress while the run is going, with errors in their place.
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
+        if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(line_buffering=True)
     backend = Backend(args.provider, args.model, pin_host=not args.no_or_lock)
 
@@ -175,6 +176,8 @@ def translate_book(job: Job, source: Path, out: Path, parallel: int, ask_model: 
             if isinstance(e, BackendUnusable):
                 STOP.set()
             return None
+        if html is None:  # job.configs lists only pages with text
+            return None
         notes = []
         try:
             html, notes = review_chapter(job, doc, html, ask_model)
@@ -189,8 +192,8 @@ def translate_book(job: Job, source: Path, out: Path, parallel: int, ask_model: 
         waiting = {pool.submit(one, doc): doc for doc in job.configs}
         try:
             for done in as_completed(waiting):
-                if done.result() is not None:
-                    pages[waiting[done]] = restore_svg_case(done.result(), job.source(waiting[done]))
+                if (html := done.result()) is not None:
+                    pages[waiting[done]] = restore_svg_case(html, job.source(waiting[done]))
         except BaseException:
             STOP.set()
             pool.shutdown(cancel_futures=True)

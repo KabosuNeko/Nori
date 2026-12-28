@@ -139,7 +139,7 @@ def _loose(text: str) -> str:
     return " ".join(re.sub(r"[^\w]|_", " ", text).split()).casefold()
 
 
-def _glossary(old: Page, new: Page, terms: list) -> list:
+def _glossary(old: Page, new: Page, terms: Sequence) -> list:
     found = []
     text, loose_text = new.text.casefold(), _loose(new.text)
     for term in terms:

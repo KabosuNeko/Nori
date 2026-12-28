@@ -390,7 +390,7 @@ class TestMarkupSurvives(BookCase):
     def translate(self, body):
         job = self.job(page(body))
         with FakeModel().active():
-            html = translate_source(job, "c1")
+            html = translate_source(job, "c1") or ""
         return markup.restore_svg_case(html, job.source("c1"))
 
     def test_link_targets_and_note_links_survive(self):

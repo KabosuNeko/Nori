@@ -75,10 +75,11 @@ def localize_book(book: dict, translated: dict) -> None:
         element.text = "vi"
     for element in package.iter(DC + "title"):
         element.text = localize_title(element.text or "")
-    spine = package.find("{*}spine")
-    from_right = (spine.get("page-progression-direction") or "").lower() == "rtl"
-    if from_right:
-        spine.set("page-progression-direction", "ltr")
+    from_right = False
+    for spine in package.iterfind("{*}spine"):
+        if (spine.get("page-progression-direction") or "").lower() == "rtl":
+            spine.set("page-progression-direction", "ltr")
+            from_right = True
     book["entries"][book["opf_name"]] = _xml(package)
     if from_right or any(
         _VERTICAL_RE.search(data)
