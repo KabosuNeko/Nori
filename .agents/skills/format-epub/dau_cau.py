@@ -12,7 +12,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup, NavigableString
 
-BLOCKS = ("p", "h1", "h2", "h3", "li")
+BLOCKS = ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "dt", "dd", "blockquote", "figcaption", "div")
 # Smileys and addresses keep their own spacing.
 KEEP = re.compile(r"(?<!\w)[:=;][\]3vDPp()<>|]+|\S*(?:://|www\.|@)\S*")
 RULES = (
@@ -162,19 +162,27 @@ def fix_block(block, counts) -> bool:
     return paired
 
 
+def fix_page(markup: str) -> tuple:
+    """(new markup, counts, blocks whose quotes do not pair)."""
+    counts, unpaired = collections.Counter(), []
+    soup = BeautifulSoup(markup, "html.parser")
+    before = str(soup)
+    for block in soup.find_all(BLOCKS):
+        if not block.find(BLOCKS) and not fix_block(block, counts):
+            unpaired.append(block.get_text())
+    return (str(soup) if str(soup) != before else markup), counts, unpaired
+
+
 def main() -> int:
     counts, unpaired = collections.Counter(), []
     pages = sorted(p for p in Path(sys.argv[1]).rglob("*") if p.suffix.lower() in (".xhtml", ".html", ".htm"))
     for path in pages:
-        soup = BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
-        before = str(soup)
-        for block in soup.find_all(BLOCKS):
-            if block.find(BLOCKS):
-                continue
-            if not fix_block(block, counts):
-                unpaired.append(f"{path.name}: {block.get_text()}")
-        if str(soup) != before:
-            path.write_text(str(soup), encoding="utf-8")
+        old = path.read_text(encoding="utf-8")
+        new, page_counts, page_unpaired = fix_page(old)
+        counts += page_counts
+        unpaired += [f"{path.name}: {text}" for text in page_unpaired]
+        if new != old:
+            path.write_text(new, encoding="utf-8")
     for label, count in counts.most_common():
         print(f"{label}: {count}")
     print(f"\nNGOẶC KÉP KHÔNG KHỚP CẶP, giữ nguyên, cần hỏi: {len(unpaired)}")

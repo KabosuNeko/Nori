@@ -64,6 +64,45 @@ class TestSkills(unittest.TestCase):
             self.assertIn("đoạn trống: 1", run.stdout)
             self.assertIn("tiêu đề không có trong mục lục: Chapter One khác", run.stdout)
 
+    def test_exact_punctuation_step(self):
+        """After dau_cau.py, only that tool's own changes may separate the book from its source."""
+        script = str(SKILLS / "format-epub" / "kiem_tra.py")
+        head = "<h4>1. Mở đầu</h4><p>Cậu nói:\"Thật à ? \" rồi đi...</p>"
+        good = "<h1>1. Mở đầu</h1><p>Cậu nói: “Thật à?” rồi đi…</p>"
+        exact = "So dấu câu chính xác: "
+        cases = ((good, "ĐẠT", "ĐẠT"),
+                 (good.replace("à?", "à"), "LỆCH", "LỆCH"),
+                 (good.replace("1. Mở", "1 Mở"), "LỆCH", "LỆCH"),
+                 # Only the exact step sees these.
+                 (good.replace("“Thật", "”Thật"), "ĐẠT", "LỆCH"),
+                 (good.replace("nói: “", "nói:“"), "ĐẠT", "LỆCH"),
+                 (good.replace("đi…", "đi.."), "ĐẠT", "LỆCH"))
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "goc.epub")
+            te.make_sample(src, "en")
+            with zipfile.ZipFile(src) as z:
+                entries = {n: z.read(n) for n in z.namelist()}
+            page = entries["OEBPS/chap1.xhtml"].decode()
+            start, end = page.index("<body>") + 6, page.index("</body>")
+
+            def with_body(body):
+                return {**entries, "OEBPS/chap1.xhtml": (page[:start] + body + page[end:]).encode(),
+                        # The untouched chapter would need the tool's own changes too.
+                        "OEBPS/chap2.xhtml": page.encode()[:start] + b"<p>Xong.</p>" + page.encode()[end:]}
+            with zipfile.ZipFile(src, "w") as z:
+                for name, data in with_body(head).items():
+                    z.writestr(name, data)
+            for body, loose, strict in cases:
+                with self.subTest(body):
+                    for name, data in with_body(body).items():
+                        path = Path(tmp, "work", name)
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(data)
+                    run = subprocess.run([sys.executable, script, tmp, "--da-chuan-dau-cau"],
+                                         capture_output=True, text=True, env={**os.environ, "PATH": ""})
+                    self.assertIn(f"(bỏ qua dấu câu): {loose}", run.stdout)
+                    self.assertIn(exact + strict, run.stdout)
+
     def test_punctuation_script(self):
         spec = importlib.util.spec_from_file_location("dau_cau", SKILLS / "format-epub" / "dau_cau.py")
         tool = importlib.util.module_from_spec(spec)

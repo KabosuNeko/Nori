@@ -42,7 +42,10 @@ Chạy mọi lệnh ở gốc repo. `<ten>` là tên ngắn không dấu của s
 4. **Đóng gói và kiểm tra** theo vòng lặp dưới đây. Sách web hoặc fan dịch: khi so chữ
    đã đạt thì chạy `.venv/bin/python .agents/skills/format-epub/dau_cau.py
    books/<ten>/work`, ghi lại số chỗ nó in ra, rồi chạy lại vòng kiểm tra với
-   `--da-chuan-dau-cau`. Đoạn nó báo không khớp cặp thì đưa vào câu hỏi cuối.
+   `--da-chuan-dau-cau`. Cờ này so hai lần: bỏ qua dấu câu, rồi **so chính xác** với
+   bản gốc sau khi chỉ chạy `dau_cau.py`. Lần hai mới bắt được ngoặc bị lật, khoảng
+   trắng hay dấu lửng sai; chỗ lệch chỉ được là chữ web đúng mẫu hoặc phần đã duyệt.
+   Đoạn nó báo không khớp cặp thì đưa vào câu hỏi cuối.
 5. **Ghi nhật ký** `books/<ten>/nhat-ky.md`: đã đổi gì, số chỗ chữ web đã xóa
    theo từng mẫu, số chỗ dấu câu từng loại, khoảng nghỉ đã giữ, phần chưa sửa.
 6. **Giao sách** theo mục "Xong".

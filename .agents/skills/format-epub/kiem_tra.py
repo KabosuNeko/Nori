@@ -4,7 +4,8 @@
 
 trang là đường dẫn trong work/, ví dụ OEBPS/ch003.xhtml. Thêm @N để bỏ qua N phần
 tử đầu của body và chụp đoạn giữa hoặc cuối chương: OEBPS/ch003.xhtml@40.
---da-chuan-dau-cau: sách đã qua dau_cau.py, so chữ mà bỏ qua kiểu dấu câu và khoảng trắng.
+--da-chuan-dau-cau: sách đã qua dau_cau.py, so chữ bỏ qua kiểu dấu câu, rồi so
+chính xác với bản gốc sau khi chỉ chạy dau_cau.py.
 """
 import os
 import shutil
@@ -19,6 +20,8 @@ from bs4 import BeautifulSoup
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 import translate_epub as te  # noqa: E402
+from dau_cau import fix_page  # noqa: E402
+from repair import _markup  # noqa: E402
 
 SCREEN = "536,724"  # half of the Poke 6 screen, same ratio
 
@@ -48,6 +51,21 @@ def shoot(book: Path, page: str, out: Path) -> bool:
     if out.is_file() and shutil.which("magick"):
         subprocess.run(["magick", str(out), "-colorspace", "Gray", str(out)], check=True)
     return out.is_file()
+
+
+def compare(before: Path, after: Path, *options) -> str:
+    run = subprocess.run([sys.executable, str(ROOT / "repair.py"), "--compare", str(before), str(after), *options])
+    return "ĐẠT" if run.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
+
+
+def normalized_source(before: Path, out: Path) -> None:
+    """The source book after dau_cau.py alone: the only punctuation changes allowed."""
+    with zipfile.ZipFile(before) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in source.namelist():
+            data = source.read(name)
+            if name.lower().endswith((".xhtml", ".html", ".htm")):
+                data = fix_page(_markup(data))[0].encode("utf-8")
+            z.writestr(name, data)
 
 
 def layout_problems(path: Path) -> list:
@@ -86,7 +104,7 @@ def touches_right_edge(shot: Path) -> bool:
 
 def main() -> int:
     folder, pages = Path(sys.argv[1]).resolve(), sys.argv[2:]
-    punctuation = ["--ignore-punctuation"] if "--da-chuan-dau-cau" in pages else []
+    punctuation = "--da-chuan-dau-cau" in pages
     pages = [p for p in pages if not p.startswith("--")]
     before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
     pack(folder / "work", after)
@@ -95,9 +113,17 @@ def main() -> int:
     shots.mkdir()
     status = {}
 
-    compare = subprocess.run([sys.executable, str(ROOT / "repair.py"), "--compare", str(before), str(after),
-                              *punctuation])
-    status["So chữ và ảnh" + (" (bỏ qua dấu câu)" if punctuation else "")] = "ĐẠT" if compare.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
+    if punctuation:
+        status["So chữ và ảnh (bỏ qua dấu câu)"] = compare(before, after, "--ignore-punctuation")
+        # That mode cannot see a flipped quote or lost spacing, so compare exactly
+        # with the source as the tool alone would have left it.
+        print("\nSO DẤU CÂU CHÍNH XÁC", flush=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = Path(tmp, "goc-da-chuan.epub")
+            normalized_source(before, expected)
+            status["So dấu câu chính xác"] = compare(expected, after)
+    else:
+        status["So chữ và ảnh"] = compare(before, after)
 
     layout = layout_problems(after)
     print("\n".join(layout), flush=True)
