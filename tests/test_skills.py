@@ -26,6 +26,23 @@ class TestSkills(unittest.TestCase):
             for link in re.findall(r"\]\((?!http)([^)#]+)\)", text):
                 self.assertTrue((skill.parent / link).exists(), link)
 
+    def test_every_command_in_the_guides_exists(self):
+        guides = [ROOT / "AGENTS.md", ROOT / "README.md", *ROOT.glob("docs/*.md"), *SKILLS.glob("*/*.md")]
+        used = {}
+        for guide in guides:
+            for name, rest in re.findall(r"(?:-m nori|`nori) ([a-z]+)([^\n`]*)", guide.read_text(encoding="utf-8")):
+                used.setdefault(name, set()).update(re.findall(r"--[a-z-]+", rest))
+        self.assertGreater(len(used), 8)
+        for name, flags in used.items():
+            done = subprocess.run([sys.executable, "-m", "nori", name, "--help"], capture_output=True, text=True,
+                                  env={**os.environ, "COLUMNS": "200"})
+            if name == "pdf" and "pymupdf" in done.stderr:
+                continue  # its packages are optional
+            self.assertEqual(done.returncode, 0, name)
+            help_text = done.stdout
+            for flag in flags:
+                self.assertRegex(help_text, rf"{flag}\b", name)
+
     def test_trial_epub_keeps_the_first_chapters_and_their_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, out = os.path.join(tmp, "a.epub"), os.path.join(tmp, "b.epub")

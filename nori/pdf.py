@@ -14,8 +14,7 @@ Tên tiếng Việt được lấy từ metadata trong PDF gốc (có dấu đ�
 chuẩn hóa NFC để tên file hiển thị đúng trên máy.
 
 Phụ thuộc (cài 1 lần):
-    python -m venv ~/.local/venvs/pdf2epub
-    ~/.local/venvs/pdf2epub/bin/pip install pymupdf ebooklib
+    .venv/bin/pip install pymupdf ebooklib
 """
 
 import argparse
@@ -29,8 +28,11 @@ import tempfile
 import unicodedata
 import uuid
 
-import pymupdf  # PyMuPDF
-from ebooklib import epub
+try:
+    import pymupdf
+    from ebooklib import epub
+except ModuleNotFoundError as e:
+    sys.exit(f"LỖI: thiếu {e.name}. Cài một lần: .venv/bin/pip install pymupdf ebooklib")
 
 
 # ---------------------------------------------------------------------------

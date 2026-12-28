@@ -1,8 +1,8 @@
 # ==============================================================================
 # instructions.txt — LUẬT DỊCH CHUNG CHO CẢ BỘ (mẫu dùng được ngay)
 # ==============================================================================
-# File này được nối vào system prompt của MỌI chunk khi dịch (--instructions,
-# hoặc tự nạp nếu bạn đặt tên instructions.txt cạnh EPUB).
+# File này được nối vào system prompt của MỌI chunk khi dịch (tự nạp khi
+# để cạnh EPUB với tên instructions.txt).
 #   * Dòng bắt đầu bằng "#" là comment, KHÔNG tốn token (script bỏ qua).
 #   * Sửa theo bộ truyện của bạn: thể loại, tone, quy ước thuật ngữ.
 #   * Không hardcode tên nhân vật ở đây — tên riêng để trong glossary.txt và

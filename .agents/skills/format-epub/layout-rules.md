@@ -90,7 +90,7 @@ dịch, người biên tập, lời người dịch và lời tác giả là ghi
 
 Chuẩn là “ ”, ‘ ’, … và một khoảng trắng giữa các từ.
 
-- **Sách web, fan dịch:** tự áp dụng bằng `dau_cau.py`, ghi số chỗ. Nó không thêm dấu
+- **Sách web, fan dịch:** tự áp dụng bằng lệnh `punctuation`, ghi số chỗ. Nó không thêm dấu
   ngoặc bị thiếu mà liệt kê để hỏi.
 - **Bản phát hành chính thức:** không áp dụng, gom vào câu hỏi cuối với số chỗ và vài ví dụ.
 

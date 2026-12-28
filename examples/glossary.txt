@@ -6,8 +6,6 @@
 #   * Model BẮT BUỘC dùng đúng bản dịch này ở MỌI lần xuất hiện, không tự đổi.
 #   * Policy tùy chọn (cột 3): hard_locked (mặc định), preferred,
 #     forbidden (cột 2 là các cách viết CẤM, phân tách bằng |), context_dependent.
-# Dùng:  python translate_epub.py truyen.epub --glossary examples/glossary.txt
-# (Để script sinh nháp tự động: --build-glossary rồi duyệt/sửa tay file này.)
 #
 # NGÓN TAY NHANH KHI ĐIỀN:
 #   * Tên riêng (người/địa danh)      -> giữ nguyên roman không dấu:  Kazuma	Kazuma

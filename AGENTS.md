@@ -1,54 +1,37 @@
 # Nori
 
-Bộ hướng dẫn để agent làm ebook tiếng Việt đúng ý chủ sách. Agent làm, script
-chỉ là công cụ kiểm tra. Dùng cho đọc cá nhân trên Boox Poke 6.
+Bộ hướng dẫn để agent làm trọn một ebook tiếng Việt cho Boox Poke 6: hiểu truyện, soạn glossary và
+xưng hô, gọi model dịch, kiểm tra, format, giao sách. Chủ sách chỉ yêu cầu và duyệt.
 
-Kho sách ở `books/Epub/`, sách đang làm dở ở `books/<tên>/`. Cả `books/` nằm ngoài git vì
-repo công khai.
+Kho sách ở `books/Epub/`, sách đang làm ở `books/<tên>/`. Cả `books/` nằm ngoài git vì repo công khai.
 
-## Việc nào đọc gì
+## Bắt đầu từ đâu
 
 |Việc|Đọc|
 |---|---|
+|Làm tiếp một cuốn đang dở|chạy `status` trước, rồi skill nó nhắc tới|
+|Dịch một cuốn Anh, Nhật, Trung|skill `translate-epub`|
 |Format, làm đẹp, sửa bố cục một EPUB tiếng Việt|skill `format-epub`|
-|Dịch một cuốn EN/JA/ZH sang tiếng Việt|skill `translate-epub`|
 |Sửa code hoặc test|[docs/code-rules.md](docs/code-rules.md)|
-|Provider, model, `--batch`|[docs/providers.md](docs/providers.md)|
-|Cache, resume, QA, lint|[docs/cache-qa.md](docs/cache-qa.md)|
-|Bộ nhớ chương|[docs/memory.md](docs/memory.md)|
-|CSS mà tool dịch chèn vào|[docs/reading-css.md](docs/reading-css.md)|
 
-Skill nằm ở `.agents/skills/<tên>/SKILL.md`; `.claude/skills/` là symlink tới đó.
-Nếu skill không tự hiện, đọc thẳng file ấy rồi làm theo.
+Skill nằm ở `.agents/skills/<tên>/SKILL.md`; `.claude/skills/` là symlink tới đó. Nếu skill không
+tự hiện, đọc thẳng file ấy rồi làm theo.
 
 ## Công cụ
 
-|Lệnh (chạy bằng `.venv/bin/python`)|Dùng để|
-|---|---|
-|`repair.py sach.epub`|Báo cáo lỗi, không ghi file|
-|`repair.py sach.epub --apply --out moi.epub`|Sửa lỗi đóng gói|
-|`repair.py --compare truoc.epub sau.epub`|So chữ và ảnh, lệch thì mã lỗi 1|
-|`translate_epub.py sach.epub`|Dịch|
-|`pdf2epub.py sach.pdf`|PDF có chữ sang EPUB|
+Một lối gọi, chạy ở gốc repo: `.venv/bin/python -m nori <lệnh>`. Không có lệnh thì nó in danh sách;
+`<lệnh> --help` in cách dùng. Mã 0 là đạt, 1 là chưa đạt hoặc còn việc, 2 là gọi sai.
+
+`status books/<tên>` nhìn các file đang có rồi nói bước đã xong và bước kế, dùng khi mở phiên mới.
 
 ## Không bao giờ
 
 - Ghi đè hay sửa bản gốc, hoặc bất cứ gì trong `books/Epub/_Gốc/`.
-- Thay một cuốn trong `books/Epub/` khi chưa chép bản cũ vào `books/<tên>/ban-cu.epub`: kho
-  không có git để quay lại.
-- Chạy `git clean` với `-x`: nó xóa luôn `books/` (cả kho sách) và `.env`.
-- Dịch lại, viết lại câu, đổi tên riêng hay xưng hô khi format.
-- Đưa sách, ảnh, đoạn trích truyện hay API key vào git. Sách để trong `books/`.
+- Thay một cuốn trong `books/Epub/` khi chưa chép bản cũ vào `books/<tên>/ban-cu.epub`: kho không có
+  git để quay lại.
+- Chạy `git clean` với `-x`: nó xóa luôn `books/` và `.env`.
+- Xóa cache dịch. Muốn dịch lại một chương thì dùng `retranslate`.
+- Đưa sách, ảnh, đoạn trích truyện hay API key vào git.
 - Đọc hay in `.env`. Lệnh báo lỗi liên quan tới `.env` thì dừng và báo.
-- Push, đổi tên repo, xóa cache dịch khi chưa được yêu cầu.
+- Push, đổi tên repo khi chưa được yêu cầu.
 - Báo xong khi còn bước chưa kiểm tra. Chưa kiểm tra thì ghi rõ là chưa.
-
-## Gate khi sửa code
-
-```bash
-.venv/bin/python translate_epub.py --self-test
-.venv/bin/python -m py_compile translate_epub.py repair.py
-.venv/bin/python -m unittest discover -s tests
-.venv/bin/python translate_epub.py --make-sample en && \
-  .venv/bin/python translate_epub.py sample_en.epub --dry-run --out /tmp/test.epub
-```

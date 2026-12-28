@@ -1,26 +1,17 @@
 # Hiểu truyện
 
 Làm trước khi soạn file hỗ trợ. Kết quả là `books/<ten>/boi-canh.md`, **dưới 1.000 từ**
-(đếm bằng `wc -w`, quá thì cắt bớt tóm tắt và phần đã có trong cast, glossary). File này cho người và agent đọc; tool dịch không nạp nó.
+(đếm bằng `wc -w`, quá thì cắt bớt tóm tắt và phần đã có trong cast, glossary). File này cho người và agent đọc; công cụ dịch không nạp nó.
 
 ## 1. Đọc lướt cả cuốn
 
 Tách chữ từng chương, đánh số **theo spine** để khớp với `@chN` trong `cast.txt`:
 
 ```bash
-.venv/bin/python - books/<ten> <<'PY'
-import sys
-from pathlib import Path
-from bs4 import BeautifulSoup
-import translate_epub as te
-folder = Path(sys.argv[1]); out = folder / "goc-txt"; out.mkdir(exist_ok=True)
-book = te.read_epub(str(folder / "goc.epub"))
-for i, name in enumerate(book["spine"], 1):
-    text = BeautifulSoup(book["entries"][name], "html.parser").get_text("\n", strip=True)
-    (out / f"{i:03}.txt").write_text(text, encoding="utf-8")
-    print(i, name, len(text.split()), "từ")
-PY
+.venv/bin/python -m nori text books/<ten>
 ```
+
+Nó ghi mỗi mục vào `books/<ten>/goc-txt/NNN.txt`.
 
 Đọc lần lượt **mọi** chương, ghi tóm tắt ngay sau mỗi chương để không phải đọc lại. Sách
 dài thì đọc kỹ phần đầu, các đoạn hội thoại và chỗ nhân vật mới xuất hiện, lướt phần còn
@@ -67,20 +58,17 @@ Mỗi chương 1-2 câu.
 ## Chưa chắc
 ```
 
-## 4. Chắt sang file của tool
+## 4. Chắt sang file hỗ trợ
 
-|Lấy từ|Sang|
-|---|---|
-|Nhân vật, xưng hô; chỗ đổi theo chương|`cast.txt`, chỗ đổi dùng `@chRANGE`|
-|Tên riêng, thuật ngữ, tước hiệu|`glossary.txt`|
-|Giọng văn, kiểu đùa, lưu ý chung|`instructions.txt`, dưới 200 từ|
+Nhân vật và xưng hô sang `cast.txt`, tên riêng và thuật ngữ sang `glossary.txt`, giọng văn sang
+`instructions.txt`. Cách viết từng file ở [support-files.md](support-files.md).
 
 **"Không được lộ"** không được có trong dòng cast thường, glossary hay instructions, vì cả
 ba áp dụng cho mọi chương. Ví dụ A thật ra là chị của B, tới chương 9 mới lộ:
 
 - Sai: `A<TAB>nữ, chị ruột của B`.
 - Đúng: `A<TAB>nữ, học sinh mới` cùng dòng `@ch9+ A là chị ruột của B: A xưng "chị", gọi B là "em"`.
-- Lộ ở tập sau: không ghi vào file nào của tool. Nếu nó làm một câu có hai nghĩa thì ghi
+- Lộ ở tập sau: không ghi vào file nào trong ba file đó. Nếu nó làm một câu có hai nghĩa thì ghi
   cách dịch trung tính, không nêu lý do.
 
 Xong thì tự soát: đọc từng dòng không có `@ch` và hỏi "người đọc chương đầu có được biết
