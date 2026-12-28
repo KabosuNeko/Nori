@@ -12,10 +12,11 @@ làm hết.
 
 |Tự làm, không hỏi|Hỏi|Không bao giờ|
 |---|---|---|
-|Soạn glossary, xưng hô, instructions nháp|Duyệt bản nháp và chương thử, trước khi dịch cả cuốn|Ghi đè bản gốc|
+|Đọc cả cuốn, tra mạng, soạn glossary, xưng hô, instructions nháp|Duyệt bản nháp và chương thử, trước khi dịch cả cuốn|Ghi đè bản gốc|
 |Dịch thử một chương|Sửa chữ, câu nghi dịch sai, ở cuối|Tự viết lại câu đã dịch|
 |Chạy lại chương thiếu, sửa lỗi kỹ thuật|Tên sách, tác giả chưa chắc, ở cuối|Xóa cache, `--no-cache`, `--strip-publisher`|
 |Format theo skill `format-epub`|Đổi provider hoặc model|Đọc hay in `.env`|
+| | |Tìm hay đọc bản dịch tiếng Việt có sẵn của cuốn đó|
 
 ## Các bước
 
@@ -28,21 +29,28 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
    `translate_epub.py --text "Hello world"` để biết sách đọc được và backend chạy.
    Backend theo lời người dùng, không nói thì để mặc định. Thêm cờ thì dùng cùng
    bộ cờ cho mọi lệnh sau.
-2. **Soạn file hỗ trợ** trong `books/<ten>/`, tool tự nạp theo tên. Định dạng ở mục
+2. **Hiểu truyện.** Đọc [hieu-truyen.md](hieu-truyen.md) rồi làm theo: đọc lướt cả
+   cuốn, tra trang nhà xuất bản và wiki, ghi `books/<ten>/boi-canh.md` tối đa 2 trang,
+   có mục "Không được lộ". Tập sau của một bộ thì chỉ bổ sung phần mới.
+3. **Soạn file hỗ trợ** trong `books/<ten>/`, chắt từ `boi-canh.md`; tool tự nạp
+   theo tên, còn `boi-canh.md` không đưa cho tool. Định dạng ở mục
    "File hỗ trợ" của `README.md`.
    - `glossary.txt`: chạy `--build-glossary books/<ten>/glossary.txt`, rồi đọc và sửa.
    - `cast.txt`: mỗi dòng một nhân vật, `tên<TAB>mô tả ngắn, xưng hô`. Tool chỉ gửi kèm
      đoạn dịch những dòng có **tên xuất hiện trong đoạn gốc**, nên:
      - Cột tên viết đúng như bản gốc gọi người đó, kể cả khi không phải tên riêng:
-       `My little sister`, `The robot Luxion`, không viết `Em gái kiếp trước`.
+       `My little sister`, `The old butler`, không viết `Em gái`, `Ông quản gia`.
      - Người kể ngôi thứ nhất hiếm khi có tên trong đoạn. Vì vậy ghi **cả hai chiều** ở
        dòng của người kia: `Leon nói với X: xưng .., gọi ..; X nói với Leon: xưng .., gọi ..`,
        và `lời kể gọi X là ..`.
-     - Xưng hô đổi giữa truyện thì ghi mốc đổi, hoặc dùng `@chN` (đếm theo spine).
-     Đọc vài chương để lấy bằng chứng; không rõ thì ghi là chưa rõ.
-   - `instructions.txt`: sửa từ `examples/instructions.txt`.
-   - Tập sau của một bộ: dùng lại file của tập trước, và `--memory` nếu có.
-3. **Dịch thử một chương.** `<N>` là số thứ tự trong spine của chương truyện đầu tiên.
+     - Xưng hô hay quan hệ đổi giữa truyện: tách thành dòng `@ch1-7 ...` và `@ch8+ ...`
+       (đếm theo spine). Dòng không có `@ch` được gửi cho **mọi** chương, nên không được
+       chứa điều trong mục "Không được lộ".
+   - `instructions.txt`: giọng văn và lưu ý chung của cuốn này, **dưới 200 từ** (đếm bằng
+     `wc -w`). Lấy ý từ `examples/instructions.txt`, không chép cả file. Không ghi điều
+     "Không được lộ".
+   - Tập sau của một bộ: bắt đầu từ glossary và cast của tập trước.
+4. **Dịch thử một chương.** `<N>` là số thứ tự trong spine của chương truyện đầu tiên.
    Dùng chung cache nên phần này không phải dịch lại.
 
    ```bash
@@ -55,11 +63,11 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
    thấy: một cặp nhân vật đổi cách xưng giữa chừng, lời thoại gán nhầm người nói, thuật
    ngữ dịch theo từng chữ. Đếm chữ nghiêng, đậm và ảnh của hai bản, lệch nhiều thì
    tìm nguyên nhân chứ đừng dịch tiếp.
-4. **Hỏi lần một.** Đưa glossary, bảng xưng hô, đường dẫn chương thử kèm vài đoạn
-   gốc/dịch, và điều chưa rõ. **Dừng chờ trả lời.** Nếu người dùng đổi glossary hay
-   xưng hô thì chuyển file `.html` của các chương thử trong cache sang
+5. **Hỏi lần một.** Đưa glossary, bảng xưng hô, đường dẫn chương thử kèm vài đoạn
+   gốc/dịch, và mọi điều ghi "chưa chắc" trong `boi-canh.md`. **Dừng chờ trả lời.**
+   Nếu người dùng đổi glossary hay xưng hô thì chuyển file `.html` của các chương thử trong cache sang
    `books/<ten>/cache-cu/` để chúng được dịch lại.
-5. **Dịch cả cuốn.** Chạy nền, ghi log. Đứt giữa chừng thì chạy lại đúng lệnh này,
+6. **Dịch cả cuốn.** Chạy nền, ghi log. Đứt giữa chừng thì chạy lại đúng lệnh này,
    nó chỉ dịch chương thiếu.
 
    ```bash
@@ -67,8 +75,8 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
      --parallel 4 --out books/<ten>/ban-dich.epub > books/<ten>/dich.log 2>&1
    ```
 
-6. **Kiểm tra bản dịch** theo vòng lặp dưới đây.
-7. **Format.** Đọc `.agents/skills/format-epub/SKILL.md` và làm đủ, trong thư mục
+7. **Kiểm tra bản dịch** theo vòng lặp dưới đây.
+8. **Format.** Đọc `.agents/skills/format-epub/SKILL.md` và làm đủ, trong thư mục
    `books/<ten>-format/`, với `ban-dich.epub` làm bản gốc. `--compare` so bản dịch thô
    với bản đã format; không so được với bản tiếng nước ngoài.
 
@@ -85,7 +93,7 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
 
 Xưng hô và thuật ngữ lệch bảng **đã duyệt ở lần hỏi một** là phần đã duyệt: rà từng lời
 thoại của các cặp chính, tự sửa đại từ và thuật ngữ trong file cache `.html` cho đúng bảng,
-không đổi gì khác trong câu, ghi số chỗ vào báo cáo. Sửa xong chạy lại lệnh dịch ở bước 5
+không đổi gì khác trong câu, ghi số chỗ vào báo cáo. Sửa xong chạy lại lệnh dịch ở bước 6
 để dựng lại EPUB từ cache.
 
 Lỗi kỹ thuật (thiếu thẻ, link, chương chưa dịch) thì tự sửa hoặc chạy lại. Lỗi phải
