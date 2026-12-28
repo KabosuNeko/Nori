@@ -31,8 +31,15 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
 2. **Soạn file hỗ trợ** trong `books/<ten>/`, tool tự nạp theo tên. Định dạng ở mục
    "File hỗ trợ" của `README.md`.
    - `glossary.txt`: chạy `--build-glossary books/<ten>/glossary.txt`, rồi đọc và sửa.
-   - `cast.txt`: nhân vật, giới tính, quan hệ, hai chiều xưng hô. Đọc vài chương để
-     lấy bằng chứng; không rõ thì ghi là chưa rõ.
+   - `cast.txt`: mỗi dòng một nhân vật, `tên<TAB>mô tả ngắn, xưng hô`. Tool chỉ gửi kèm
+     đoạn dịch những dòng có **tên xuất hiện trong đoạn gốc**, nên:
+     - Cột tên viết đúng như bản gốc gọi người đó, kể cả khi không phải tên riêng:
+       `My little sister`, `The robot Luxion`, không viết `Em gái kiếp trước`.
+     - Người kể ngôi thứ nhất hiếm khi có tên trong đoạn. Vì vậy ghi **cả hai chiều** ở
+       dòng của người kia: `Leon nói với X: xưng .., gọi ..; X nói với Leon: xưng .., gọi ..`,
+       và `lời kể gọi X là ..`.
+     - Xưng hô đổi giữa truyện thì ghi mốc đổi, hoặc dùng `@chN` (đếm theo spine).
+     Đọc vài chương để lấy bằng chứng; không rõ thì ghi là chưa rõ.
    - `instructions.txt`: sửa từ `examples/instructions.txt`.
    - Tập sau của một bộ: dùng lại file của tập trước, và `--memory` nếu có.
 3. **Dịch thử một chương.** `<N>` là số thứ tự trong spine của chương truyện đầu tiên.
@@ -44,6 +51,10 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
      --cache-dir books/<ten>/goc_vi_cache --out books/<ten>/thu_vi.epub
    ```
 
+   Trước khi hỏi, tự đọc chương thử cạnh bản gốc và sửa bảng xưng hô, glossary nếu
+   thấy: một cặp nhân vật đổi cách xưng giữa chừng, lời thoại gán nhầm người nói, thuật
+   ngữ dịch theo từng chữ. Đếm chữ nghiêng, đậm và ảnh của hai bản, lệch nhiều thì
+   tìm nguyên nhân chứ đừng dịch tiếp.
 4. **Hỏi lần một.** Đưa glossary, bảng xưng hô, đường dẫn chương thử kèm vài đoạn
    gốc/dịch, và điều chưa rõ. **Dừng chờ trả lời.** Nếu người dùng đổi glossary hay
    xưng hô thì chuyển file `.html` của các chương thử trong cache sang
@@ -69,7 +80,13 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
 2. `translate_epub.py books/<ten>/goc.epub --lint`: không còn `HIGH`.
 3. Đọc `goc_vi_cache/*.qa.json`: xem lỗi `HIGH` nào chưa được sửa (`*.qa_state.json`
    có `open_high` lớn hơn 0).
-4. Đọc đối chiếu gốc và dịch ở đầu, giữa, cuối sách: xưng hô, tên riêng, đoạn sót.
+4. Đọc đối chiếu gốc và dịch ở đầu, giữa, cuối sách: xưng hô từng cặp, tên riêng, đoạn
+   sót, giọng kể. Đếm `<i>`, `<b>`, ảnh mỗi chương so với gốc.
+
+Xưng hô và thuật ngữ lệch bảng **đã duyệt ở lần hỏi một** là phần đã duyệt: rà từng lời
+thoại của các cặp chính, tự sửa đại từ và thuật ngữ trong file cache `.html` cho đúng bảng,
+không đổi gì khác trong câu, ghi số chỗ vào báo cáo. Sửa xong chạy lại lệnh dịch ở bước 5
+để dựng lại EPUB từ cache.
 
 Lỗi kỹ thuật (thiếu thẻ, link, chương chưa dịch) thì tự sửa hoặc chạy lại. Lỗi phải
 đổi câu chữ thì ghi *vị trí / trước / đề xuất* để hỏi ở cuối. Cùng một lỗi sửa 3 lần
