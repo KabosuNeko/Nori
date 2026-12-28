@@ -1,5 +1,6 @@
 """Requests, keys, retries and cost."""
 import datetime
+import http.client
 import io
 import json
 import os
@@ -83,7 +84,7 @@ class TestAsk(unittest.TestCase):
 
     def test_other_failures_are_backend_errors(self):
         for answer in (http_error(503, "down"), http_error(403, "flagged"), urllib.error.URLError("no route"),
-                       TimeoutError("read timed out"), ok(None), io.BytesIO(b"{}"), io.BytesIO(b"<html>")):
+                       TimeoutError("read timed out"), http.client.IncompleteRead(b"{"), ok(None), io.BytesIO(b"{}"), io.BytesIO(b"<html>")):
             with self.subTest(answer), self.assertRaises(BackendError):
                 self.ask(answer)
             self.assertEqual(len(self.keys), 1)
