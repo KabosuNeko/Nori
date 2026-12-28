@@ -13,6 +13,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from nori import compare
+from nori.__main__ import call
 from nori.epub import HTML_ENDINGS, read_epub
 from nori.files import refuse_overwrite, sha256, write_json
 from nori.markup import is_scene_break
@@ -50,7 +51,8 @@ def shoot(book: Path, page: str, out: Path) -> bool:
 
 
 def compared(before: Path, after: Path, *options) -> str:
-    return "LỆCH, đọc từng chỗ ở trên" if compare.main([str(before), str(after), *options]) else "ĐẠT"
+    return "LỆCH, đọc từng chỗ ở trên" if call(compare.main, [str(before), str(after), *options]) else "ĐẠT"
+
 
 def normalized_source(before: Path, out: Path) -> None:
     """The source book after punctuation alone: the only punctuation changes allowed."""
@@ -110,10 +112,7 @@ def main(argv=None) -> int:
     before, after, shots = folder / "source.epub", folder / "formatted.epub", folder / "screenshots"
     if not (folder / "work").is_dir() or not before.is_file():
         parser.error(f"{args.folder} cần có source.epub và thư mục work/")
-    try:
-        refuse_overwrite(after, before)
-    except ValueError as e:
-        parser.error(str(e))
+    refuse_overwrite(after, before)
     pack(folder / "work", after)
     # Old screenshots would show a package that no longer exists.
     shutil.rmtree(shots, ignore_errors=True)

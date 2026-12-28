@@ -129,10 +129,10 @@ def main(argv=None) -> int:
     parser.add_argument("--part", type=int, default=1, metavar="N", help="bắt đầu từ phần N của chương đầu tiên")
     parser.add_argument("--narration", action="store_true", help='lời kể: in cả "mình" và "anh", không chỉ "tao" và "mày"')
     args = parser.parse_args(argv)
+    job = open_folder(args.folder)
     try:
-        job = open_folder(args.folder)
         docs = [doc for text in args.chapters for doc in pick(job.book["spine"], text)] or list(job.configs)
-    except (OSError, ValueError) as e:
+    except ValueError as e:
         parser.error(str(e))
     numbers = [job.number(doc) for doc in dict.fromkeys(docs) if doc in job.configs]  # the rest are picture pages
     code = printed = 0

@@ -6,6 +6,12 @@ import json
 import os
 import tempfile
 import time
+import xml.etree.ElementTree as ET
+import zipfile
+import zlib
+
+# What an unreadable or unwritable file raises; __main__ turns it into one line.
+FILE_ERRORS = (OSError, ValueError, ET.ParseError, zipfile.BadZipFile, zlib.error, EOFError)
 
 
 def refuse_overwrite(out, *inputs) -> None:

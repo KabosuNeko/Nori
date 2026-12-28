@@ -6,8 +6,6 @@ import datetime
 import sys
 import tempfile
 import time
-import xml.etree.ElementTree as ET
-import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -15,7 +13,7 @@ from nori import model
 from nori.cache import outdated, read_chapter
 from nori.check import high, lint_book
 from nori.epub import normalize_encoding, read_epub, write_epub
-from nori.files import refuse_overwrite, sha256, write_json
+from nori.files import FILE_ERRORS, refuse_overwrite, sha256, write_json
 from nori.localize import localize_book
 from nori.markup import normalize_inline_styles, parse_page, restore_svg_case
 from nori.model import PROVIDERS, STOP, Backend, BackendError, BackendUnusable
@@ -71,11 +69,9 @@ def main(argv=None) -> int:
         for folder in (out.absolute().parent, cache_dir) if not args.lint else ():
             folder.mkdir(parents=True, exist_ok=True)
             tempfile.TemporaryFile(dir=folder).close()  # raises now rather than after paying
-    except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
-        print(f"LỖI: {args.input}: {e}\nChưa gọi model.", file=sys.stderr)
-        if "EPUB" in str(e):
-            print(f"Xem chi tiết: .venv/bin/python -m nori repair {args.input}", file=sys.stderr)
-        return 1
+    except FILE_ERRORS as e:
+        hint = f"\nXem chi tiết: .venv/bin/python -m nori repair {args.input}" if "EPUB" in str(e) else ""
+        raise ValueError(f"{args.input}: {e}\nChưa gọi model.{hint}") from e
     if job.support.files:
         print("Nạp: " + ", ".join(path.name for path in job.support.files))
     if args.lint:

@@ -5,13 +5,10 @@ import argparse
 import datetime
 import os
 import re
-import sys
-import xml.etree.ElementTree as ET
-import zipfile
 from pathlib import Path
 
 from nori.cache import LINT, PAGE, REVIEW, chapter_file, outdated, read_chapter, retire
-from nori.files import read_json, sha256, write_text
+from nori.files import FILE_ERRORS, read_json, sha256, write_text
 from nori.markup import parse_page
 from nori.model import Backend
 from nori.review import high_errors, saved_errors
@@ -66,10 +63,10 @@ def retranslate(argv=None) -> int:
     parser.add_argument("folder", type=Path, help="books/<tên>")
     parser.add_argument("chapters", nargs="+", metavar="chương", help="số thứ tự trong spine (5 hoặc 5-7), hoặc tên file")
     args = parser.parse_args(argv)
+    spine = open_folder(args.folder).book["spine"]
     try:
-        spine = open_folder(args.folder).book["spine"]
         docs = [doc for text in args.chapters for doc in pick(spine, text)]
-    except (OSError, ValueError) as e:
+    except ValueError as e:
         parser.error(str(e))
     docs = [doc for doc in dict.fromkeys(docs) if chapter_file(args.folder / CACHE, doc, PAGE).exists()]
     target = retire(args.folder / CACHE, docs)
@@ -98,10 +95,7 @@ def text(argv=None) -> int:
                                      "đánh số như @ch trong cast.txt.")
     parser.add_argument("folder", type=Path, help="books/<tên>")
     folder = parser.parse_args(argv).folder
-    try:
-        job = open_folder(folder)
-    except (OSError, ValueError) as e:
-        parser.error(str(e))
+    job = open_folder(folder)
     for doc in job.configs:
         content = parse_page(job.source(doc))[0].get_text("\n", strip=True)
         path = folder / "source-txt" / f"{job.number(doc):03}.txt"
@@ -123,11 +117,10 @@ def status(argv=None) -> int:
     folder = parser.parse_args(argv).folder
     try:
         job = open_folder(folder)
-    except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
+    except FILE_ERRORS as e:
         source = folder / "source.epub"
-        print(f"LỖI: {e}\nBước kế: " + (f".venv/bin/python -m nori repair {source}" if source.exists()
-                                       else f"chép sách thành {source}"), file=sys.stderr)
-        return 1
+        step = f".venv/bin/python -m nori repair {source}" if source.exists() else f"chép sách thành {source}"
+        raise ValueError(f"{e}\nBước kế: {step}") from e
     print(f"{job.book['title'] or folder.name}: nguồn {job.src}, {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ")
     steps = [original_step(folder)]
     # Many Vietnamese books say "en", so files decide, not the language.

@@ -33,6 +33,8 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
   `shortcut: <giới hạn>, <khi nào cần nâng>`.
 - Ghi file qua `write_text`, `write_json` hoặc `write_epub`: chúng ghi file tạm rồi mới thay. Lệnh nào
   nhận đường dẫn kết quả thì gọi `refuse_overwrite` trước.
+- File không đọc hay ghi được thì để lỗi bay lên `__main__.call`: nó in một dòng `LỖI` và trả mã 1. Chỉ bắt lại
+  để thêm bước kế. Gọi sai thì `parser.error`, mã 2.
 - Output cho agent: ngắn, mã thoát đúng, lỗi thì nói sai gì, ở đâu, làm gì tiếp.
 - Test không cần mạng, key hay sách thật. `helpers.FakeModel` thay cho model.
 
