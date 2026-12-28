@@ -68,6 +68,9 @@ def main(argv=None) -> int:
     try:
         job = open_job(args.input, backend, args.src, cache_dir, args.hint_once_per_chunk)
         refuse_overwrite(out, args.input, *job.support.files)
+        for folder in (out.absolute().parent, cache_dir) if not args.lint else ():
+            folder.mkdir(parents=True, exist_ok=True)
+            tempfile.TemporaryFile(dir=folder).close()  # raises now rather than after paying
     except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
         print(f"LỖI: {args.input}: {e}\nChưa gọi model.", file=sys.stderr)
         if "EPUB" in str(e):

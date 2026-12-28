@@ -269,6 +269,17 @@ class TestNoWastedCalls(RunCase):
         self.assertEqual((code, len(calls)), (1, 1))
         self.assertEqual(err.getvalue().count("no credit"), 1)
 
+    def test_a_result_folder_that_cannot_be_written_is_found_before_the_model(self):
+        make_book(self.book)
+        locked = self.dir / "locked"
+        locked.mkdir()
+        locked.chmod(0o500)
+        self.addCleanup(locked.chmod, 0o700)
+        for self.out, self.cache in ((locked / "v.epub", self.dir / "c"), (self.dir / "v.epub", locked / "c")):
+            self.assertEqual(self.translate(), 1)
+            self.assertIn("LỖI", self.stderr)
+            self.assertEqual(self.fake.sent, [])
+
     def test_broken_package_or_support_file_is_reported_before_the_model(self):
         make_book(self.book)
         good = self.book.read_bytes()
