@@ -105,7 +105,7 @@ def main(argv=None) -> int:
                         "dấu câu, rồi so chính xác với bản gốc sau khi chỉ chạy punctuation")
     parser.add_argument("--accept-layout", action="store_true",
                         help="đã xem và giải thích được mọi chỗ bố cục được liệt kê ở lần chạy trước")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)  # flags may stand before the pages
     folder, pages = args.folder.resolve(), args.pages
     before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
     if not (folder / "work").is_dir() or not before.is_file():

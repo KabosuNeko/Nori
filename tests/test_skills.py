@@ -81,7 +81,7 @@ class TestSkills(unittest.TestCase):
             self.assertIn("đoạn trống: 1", done.stdout)
             self.assertIn("tiêu đề không có trong mục lục: Chapter One khác", done.stdout)
             self.assertNotEqual(before, Path(tmp, "sau.epub").read_bytes())
-            done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp, "--accept-layout"], capture_output=True,
+            done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp, "--accept-layout", "OEBPS/a.xhtml"], capture_output=True,
                                   text=True, env=env)
             self.assertIn("Bố cục: ĐẠT, 3 chỗ đã giải thích", done.stdout)
             self.assertIn("LỆCH", done.stdout)
