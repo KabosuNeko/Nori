@@ -6,9 +6,9 @@ import threading
 from pathlib import Path
 
 from nori import model
-from nori.cache import BEFORE_RETRY, PAGE, REVIEW, STATE, chapter_file
+from nori.cache import BEFORE_RETRY, OLD_REVIEW, PAGE, REVIEW, STATE, chapter_file
 from nori.check import SENTENCE_END_RE, foreign_scripts, high, lint_chapter, save_lint, technical
-from nori.files import read_json, write_json, write_text
+from nori.files import write_json, write_text
 from nori.markup import (
     SCENE_BREAK_RE, SOURCE_MARKER_RE, count_words, parse_page, placeholder_ids, protect_inline, restore_sentinels,
     rewrite_block, visible_text,
@@ -86,7 +86,7 @@ def review_chapter(job: Job, doc: str, html: str, ask_model: bool = True) -> tup
     if high(findings):
         notes.append(f"lint {len(high(findings))} HIGH")
     report = chapter_file(job.cache_dir, doc, REVIEW)
-    if ask_model and not report.exists() and not chapter_file(job.cache_dir, doc, ".qa.md").exists():
+    if ask_model and saved_errors(job.cache_dir, doc) is None:
         found = ask_review(job, doc, html)
         write_json(report, {"errors": found})
         collect_terms(job.cache_dir, doc, found)
@@ -207,8 +207,11 @@ def high_errors(errors: list) -> list:
 
 def saved_errors(cache_dir: Path, doc: str) -> list | None:
     """The saved review of a chapter; None when it was never reviewed."""
-    report = read_json(chapter_file(cache_dir, doc, REVIEW))
-    return None if report is None else read_errors(json.dumps(report)) or []
+    for ending in (REVIEW, OLD_REVIEW):
+        path = chapter_file(cache_dir, doc, ending)
+        if path.exists():
+            return read_errors(path.read_text(encoding="utf-8")) or []
+    return None
 
 
 def quote_found(error: dict, source: str, translation: str) -> bool:

@@ -17,8 +17,8 @@ from nori.files import read_json, write_json, write_text
 
 PAGE, META, LINT, REVIEW, STATE, BEFORE_RETRY = (
     ".html", ".meta.json", ".lint.json", ".qa.json", ".qa_state.json", ".pre-fix.html")
-# The last two were written by earlier versions.
-ENDINGS = (PAGE, META, LINT, REVIEW, STATE, BEFORE_RETRY, ".qa.md", ".pre-polish.html")
+OLD_REVIEW = ".qa.md"  # name used by earlier versions
+ENDINGS = (PAGE, META, LINT, REVIEW, STATE, BEFORE_RETRY, OLD_REVIEW, ".pre-polish.html")
 
 
 def chapter_file(cache_dir: Path, doc: str, ending: str) -> Path:
