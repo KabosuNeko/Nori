@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Batch-translate EPUB novels (English/Japanese/Chinese -> Vietnamese).
+"""Translate EPUB novels (English/Japanese/Chinese -> Vietnamese).
 
 Reads an EPUB, extracts chapter text, translates it via OpenRouter or the
 official DeepSeek API, and writes a new EPUB preserving the original
@@ -48,7 +48,7 @@ DEFAULT_PROVIDER = "openrouter"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 # Default model: current V4.1 build; accepts every sampling param we send and
-# has a `:batch` variant. Compare alternatives with live prices: --list-models.
+# is the cheapest good one measured. Compare alternatives with live prices: --list-models.
 DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash"
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 # Official DeepSeek API: "deepseek-flash" is the current name (DeepSeek-V4.1-
@@ -87,7 +87,7 @@ USAGE = {"requests": 0, "input": 0, "cached": 0, "output": 0, "cost": 0.0}
 _USAGE_LOCK = threading.Lock()
 
 
-def _account_usage(usage, count: int = 1) -> None:
+def _account_usage(usage) -> None:
     if not isinstance(usage, dict):
         return
 
@@ -108,7 +108,7 @@ def _account_usage(usage, count: int = 1) -> None:
     if not (input_t or output_t or cached or cost):
         return  # provider reported nothing: don't count it as a request
     with _USAGE_LOCK:
-        USAGE["requests"] += max(1, int(count))
+        USAGE["requests"] += 1
         USAGE["input"] += input_t
         USAGE["cached"] += cached
         USAGE["output"] += output_t
@@ -219,13 +219,12 @@ _KEY_IDX = dict.fromkeys(_KEY_HELP, 0)
 _KEY_LOCK = threading.Lock()
 
 
-def _api_key(name: str, keys: list, rotate: bool = True) -> str:
+def _api_key(name: str, keys: list) -> str:
     if not keys:
         raise BackendUnusable(f"{name}_API_KEY is not set. {_KEY_HELP[name]}")
     with _KEY_LOCK:
         key = keys[_KEY_IDX[name] % len(keys)]
-        if rotate:
-            _KEY_IDX[name] += 1
+        _KEY_IDX[name] += 1
     return key
 
 INLINE_TAGS = ("a", "i", "em", "b", "strong", "u", "sup", "sub", "ruby", "rt", "rp", "span", "code",
@@ -1197,7 +1196,7 @@ def normalize_inline_styles(book: dict) -> int:
 
     Tokens carry no style attribute, so emphasis written this way would vanish,
     and spans that only set a size would each cost the model a token pair.
-    Done once on load so every path (sync, batch, QA, lint, memory) compares
+    Done once on load so every path (translation, QA, lint, memory) compares
     the same source. Returns the number of pages changed.
     """
     changed = 0
@@ -1780,7 +1779,7 @@ def _openrouter_payload(model: str, system: str, user: str, temperature: float,
 
 
 def _openrouter_headers(key: str) -> dict:
-    """Headers for every OpenRouter call (sync and batch share them)."""
+    """Headers for every OpenRouter call."""
     return {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + key,
@@ -2048,7 +2047,7 @@ def parse_chunk_answer(resp: str, sources: list) -> list | None:
 
 
 def chunk_user_payload(sources: list, context: str = "") -> str:
-    """JSON request shape shared by the sync and batch paths.
+    """JSON request shape of one chunk.
 
     `ctx` keeps per-chunk dynamic notes (memory, scoped glossary, anchors,
     continuity) out of the static system prompt so prefix caching survives.
@@ -2320,8 +2319,7 @@ def _prepare_document(book, doc_name, args, glossary_text, cast_text, cast_hint,
 
     Returns (soup, jobs, system, fallback_system) where jobs is a list of
     (blocks, sources, tables, chunk_context) — one entry per chunk — or None
-    when the document holds no translatable block. Shared by the sync and the
-    batch path so both send byte-identical requests.
+    when the document holds no translatable block.
     """
     html = book["entries"][doc_name].decode("utf-8", errors="replace")
     soup = BeautifulSoup(html, "html.parser")
@@ -3488,12 +3486,6 @@ def main():
     p.add_argument("--cache-dir", default=None, help="cache directory (default: <input_stem>_cache)")
     p.add_argument("--no-cache", action="store_true", help="disable chapter cache/resume")
     p.add_argument("--retries", type=int, default=3, help="API retries per chunk")
-    p.add_argument("--batch", action="store_true",
-                   help="translate via OpenRouter's async Batch API (~50-70%% cheaper, 24h window; the model must have a ':batch' variant). QA still runs synchronously.")
-    p.add_argument("--batch-poll", type=int, default=60,
-                   help="seconds between batch status polls (default: 60)")
-    p.add_argument("--batch-timeout", type=int, default=86400,
-                   help="stop waiting for the batch after this many seconds (default: 86400 = the 24h window)")
     p.add_argument("--no-localize-meta", action="store_false", dest="localize_meta", default=True,
                    help="keep original toc.ncx labels and dc:title (no metadata localization before writing)")
     p.add_argument("--strip-publisher", nargs="?", const=",".join(DEFAULT_STRIP_KEYWORDS), default="",
@@ -3681,9 +3673,6 @@ def main():
               "Off-peak = every other hour incl. weekends: 01:00-04:00 and 06:00-10:00 UTC "
               "Mon-Fri are peak, i.e. 08:00-11:00 and 13:00-17:00 Vietnam time.")
 
-    if args.batch and args.provider != "openrouter":
-        p.error("--batch needs --provider openrouter (DeepSeek has no batch endpoint here)")
-
     if args.dry_run:
         for doc in book["spine"]:
             try:
@@ -3771,16 +3760,7 @@ def main():
             print(f"  [{i}/{total}] {doc}: done ({(time.time()-tb):.1f}s)")
         return doc, new_html
 
-    if args.batch:
-        # One async batch for the whole book: no threads, no per-request delay.
-        try:
-            changed = translate_book_batch(book, args, glossary_text, cast_always,
-                                           cast_phases, cast_povs, instructions_text, memory=memory)
-        except (BackendRequest, ServerError, RuntimeError) as e:
-            print(f"ERROR: batch translation failed: {e}", file=sys.stderr)
-            sys.exit(1)
-        ok_docs = len(changed)
-    elif args.parallel > 1:
+    if args.parallel > 1:
         with ThreadPoolExecutor(max_workers=args.parallel) as ex:
             futures = [ex.submit(_translate_one, doc, i)
                        for i, doc in enumerate(book["spine"], 1)]
@@ -4264,225 +4244,6 @@ def polish_chapter(book, doc, new_html, args, glossary_text, cast_text,
         return candidate, "polished", None
     except Exception as e:
         return new_html, "", str(e)
-
-
-# ---------------------------------------------------------------------------
-# OpenRouter async Batch API: the same chunk requests, submitted as one batch
-# and fetched later. Batch endpoints bill roughly 50-70% below the sync price
-# (the ':batch' model variants), which is where the real saving is for a novel;
-# the trade-off is the 24h completion window and no per-request streaming.
-# ---------------------------------------------------------------------------
-
-OPENROUTER_BATCH_URL = "https://openrouter.ai/api/v1/batches"
-BATCH_TERMINAL = ("completed", "failed", "expired", "cancelled")
-
-
-def batch_model_name(model: str) -> str:
-    """Async batch runs on the model's ':batch' endpoint variant."""
-    return model if model.endswith(":batch") else model + ":batch"
-
-
-def _batch_call(method: str, url: str, payload: dict | None = None, timeout: int = 120) -> dict:
-    """One batch API call, with the same 429 backoff as the sync path."""
-    last_err = None
-    for attempt in range(3):
-        req = urllib.request.Request(
-            url, method=method,
-            data=json.dumps(payload).encode() if payload is not None else None,
-            # A batch belongs to the key that submitted it: polling must not rotate.
-            headers=_openrouter_headers(_api_key("OPENROUTER", OPENROUTER_KEYS, rotate=False)))
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode())
-        except urllib.error.HTTPError as e:
-            body = e.read().decode(errors="replace")
-            try:
-                err_msg = json.loads(body).get("error", {}).get("message", "")
-            except Exception:
-                err_msg = ""
-            last_err = BackendRequest(f"OpenRouter batch HTTP {e.code}: {err_msg or body[:300]}")
-            if e.code == 429:
-                if method == "POST":
-                    _api_key("OPENROUTER", OPENROUTER_KEYS)  # advance to the next key
-                time.sleep(5 * (attempt + 1))
-                continue
-            if e.code >= 500 and method == "GET":
-                raise ServerError(str(last_err)) from e
-            raise last_err from e
-        except OSError as e:
-            raise ServerError(str(e)) from e
-    raise ServerError(str(last_err)) if method == "GET" else last_err
-
-
-def batch_model_hint(model: str, err) -> None:
-    """A model without a ':batch' endpoint is rejected at submit time, so say
-    that with concrete alternatives instead of leaving a raw 400/404."""
-    print(f"  [warn] batch submit failed for {batch_model_name(model)}: {err}", file=sys.stderr)
-    print("  [hint] the model needs a ':batch' variant (see the 'batch' column of "
-          "--list-models); e.g. --model deepseek/deepseek-v4.1-flash or "
-          "--model z-ai/glm-5.3-flash, or drop --batch.",
-          file=sys.stderr)
-
-
-def batch_submit(model: str, requests: list, provider: str | None = None, timeout: int = 300) -> dict:
-    """Submit one batch. `requests` must be the LAST field: the API stream-parses
-    the body and rejects a payload where `requests` comes first."""
-    payload = {"endpoint": "/v1/chat/completions", "model": batch_model_name(model)}
-    if provider:
-        # The Batch API accepts only `only`/`allow_fallbacks` as provider prefs.
-        payload["provider"] = {"only": [provider]}
-    payload["requests"] = requests
-    return _batch_call("POST", OPENROUTER_BATCH_URL, payload, timeout)
-
-
-def batch_wait(batch_id: str, poll: int = 60, timeout: int = 86400) -> dict:
-    """Poll a batch until it reaches a terminal status."""
-    deadline = time.time() + timeout
-    while True:
-        try:
-            obj = _batch_call("GET", OPENROUTER_BATCH_URL + "/" + batch_id, None, 120)
-        except ServerError as e:
-            # The batch is already submitted and billed: keep polling until the deadline.
-            print(f"  [warn] batch {batch_id}: poll failed ({e}); retrying", file=sys.stderr)
-            obj = {"status": "unreachable"}
-        counts = obj.get("request_counts") or {}
-        print(f"  batch {batch_id}: {obj.get('status')} "
-              f"({counts.get('completed', 0)}/{counts.get('total', 0)} done, "
-              f"{counts.get('failed', 0)} failed)")
-        if obj.get("status") in BATCH_TERMINAL:
-            return obj
-        if time.time() > deadline:
-            raise BackendRequest(
-                f"batch {batch_id} is still {obj.get('status')} after {timeout}s "
-                f"(raise --batch-timeout or resume later with the same cache)")
-        time.sleep(max(5, poll))
-
-
-def translate_book_batch(book, args, glossary_text, cast_always, cast_phases, cast_povs,
-                         instructions_text, memory=None):
-    """Translate every uncached chapter through OpenRouter's Batch API.
-
-    Returns {doc_name: html_bytes} exactly like the sync path. Chunks whose item
-    failed (or whose answer cannot be parsed) are retried synchronously, so a
-    partly failed batch still produces a complete book. QA and the fix round
-    stay synchronous because they need the finished translation.
-    """
-    changed = {}
-    requests = []
-    plan = []
-    cast_static = "\n".join(cast_always)
-    anchors_text = _read_anchors(args)
-
-    def review(doc, html, cast_text, cast_hint, memory_text):
-        """QA, fix round and polish of one translated chapter (always sync)."""
-        html, note, err = review_chapter(book, doc, html, args, glossary_text,
-                                             cast_text, cast_hint, instructions_text,
-                                             memory_text=memory_text)
-        if err:
-            print(f"  {doc}: QA failed ({err})", file=sys.stderr)
-        elif note:
-            print(f"  {doc}: {note}")
-        if getattr(args, "polish", False):
-            html, note, err = polish_chapter(
-                book, doc, html, args, glossary_text, cast_text,
-                instructions_text, memory_text=memory_text, anchors_text=anchors_text)
-            if err:
-                print(f"  {doc}: polish failed ({err})", file=sys.stderr)
-            elif note:
-                print(f"  {doc}: {note}")
-        changed[doc] = html.encode("utf-8")
-
-    for i, doc in enumerate(book["spine"], 1):
-        cast_text, cast_hint = cast_for_chapter(cast_always, cast_phases, i, cast_povs)
-        memory_text = memory_for_chapter(memory, i, getattr(args, "dst", "")) if memory else ""
-        cache_path = _doc_cache_path(args.cache_dir, doc)
-        if args.cache_dir and not args.no_cache:
-            html = _read_cache_html(cache_path)
-            if html is not None:
-                # A cached chapter still needs the per-chapter QA when it has no
-                # report yet; without this the batch path would never review a
-                # book that was translated before QA existed.
-                review(doc, html, cast_text, cast_hint, memory_text)
-                continue
-        dynamic_cast = cast_dynamic_for_chapter(cast_phases, cast_povs, i)
-        prepared = _prepare_document(
-            book, doc, args, glossary_text, cast_static, cast_hint,
-            instructions_text, memory_text=memory_text, anchors_text=anchors_text,
-            chapter_context=dynamic_cast)
-        if prepared is None:
-            continue
-        soup, jobs, system, fallback_system = prepared
-        plan_index = len(plan)
-        plan.append((doc, soup, jobs, system, fallback_system, cast_text,
-                     cast_hint, memory_text))
-        for chunk_index, (_chunk, sources, _tables, chunk_ctx) in enumerate(jobs):
-            user_text = chunk_user_payload(sources, chunk_ctx)
-            body = _openrouter_payload(args.model, system, user_text, args.temperature,
-                                       args.max_tokens, json_mode=True)
-            # model/provider are batch-level fields, not per-request ones.
-            body.pop("model", None)
-            body.pop("provider", None)
-            requests.append({"custom_id": f"{plan_index}:{chunk_index}", "body": body})
-
-    if not requests:
-        print("Batch: nothing to translate (every chapter is cached).")
-        return changed
-
-    provider = OPENROUTER_LOCK["provider"] if OPENROUTER_LOCK["enabled"] else None
-    print(f"Batch: {len(requests)} chunk request(s) for {len(plan)} chapter(s), "
-          f"model {batch_model_name(args.model)}")
-    try:
-        batch = batch_submit(args.model, requests, provider)
-    except BackendRequest as e:
-        if not provider:
-            batch_model_hint(args.model, e)
-            raise
-        # Not every host serves a :batch endpoint; the pin would 404.
-        print(f"  [warn] submit with the provider lock failed ({e}); retrying unpinned",
-              file=sys.stderr)
-        try:
-            batch = batch_submit(args.model, requests, None)
-        except BackendRequest as e2:
-            batch_model_hint(args.model, e2)
-            raise
-    print(f"  batch {batch.get('id')} accepted ({batch.get('status')}); "
-          f"polling every {args.batch_poll}s, window 24h")
-    obj = batch_wait(batch["id"], args.batch_poll, args.batch_timeout)
-    _account_usage(obj.get("usage"), count=len(requests))
-    results = {r.get("custom_id"): r for r in (obj.get("results") or [])}
-
-    retried = 0
-    for plan_index, (doc, soup, jobs, system, fallback_system,
-                     cast_text, cast_hint, memory_text) in enumerate(plan):
-        try:
-            for chunk_index, (chunk, sources, tables, chunk_ctx) in enumerate(jobs):
-                item = results.get(f"{plan_index}:{chunk_index}") or {}
-                response = item.get("response") or {}
-                content = None
-                if response.get("status_code") == 200:
-                    choices = (response.get("body") or {}).get("choices") or [{}]
-                    content = (choices[0].get("message") or {}).get("content")
-                translations = parse_chunk_answer(content, sources)
-                if translations is not None:
-                    translations = strip_copied_context(translations, chunk_ctx)
-                else:
-                    retried += 1
-                    translations = translate_chunk(
-                        args.model, system, fallback_system, sources, args.temperature,
-                        args.max_tokens, args.timeout, args.retries, "openrouter",
-                        getattr(args, "openrouter_delay", 0.0), 0.0,
-                        context=chunk_ctx)
-                apply_translations(chunk, tables, translations)
-            html = finish_document(book, doc, soup, args, system, fallback_system,
-                                   glossary_text=glossary_text)
-        except Exception as e:
-            # Same as the sync path: the other chapters are already paid for.
-            print(f"  {doc}: FAILED ({e})", file=sys.stderr)
-            continue
-        review(doc, html, cast_text, cast_hint, memory_text)
-    if retried:
-        print(f"  {retried} chunk(s) had no usable batch result; retried on the sync API")
-    return changed
 
 
 def build_glossary(book: dict, args) -> list:
