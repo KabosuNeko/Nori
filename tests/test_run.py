@@ -256,18 +256,23 @@ class TestNoWastedCalls(RunCase):
             self.translate("--parallel", 2, "--no-qa", fake=Slow())
         self.assertLess(len(self.fake.sent), 8)
 
-    def test_no_credit_stops_the_whole_run_at_once(self):
+    def test_no_credit_or_no_host_stops_the_whole_run_at_once(self):
+        for code, reason in ((402, "no credit"), (404, "No endpoints found")):
+            with self.subTest(code):
+                self.stops_after_one_call(code, reason)
+
+    def stops_after_one_call(self, status, reason):
         self.many()
         calls = []
 
         def broke(request, timeout=None):
             calls.append(1)
-            raise urllib.error.HTTPError("u", 402, "x", {}, io.BytesIO(b'{"error": {"message": "no credit"}}'))
+            raise urllib.error.HTTPError("u", status, "x", {}, io.BytesIO(json.dumps({"error": {"message": reason}}).encode()))
         with mock.patch.object(urllib.request, "urlopen", broke), mock.patch.dict(model.KEYS, openrouter=["k"]), \
                 mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err, mock.patch("time.sleep"):
             code = run.main([str(self.book), "--out", str(self.out)])
         self.assertEqual((code, len(calls)), (1, 1))
-        self.assertEqual(err.getvalue().count("no credit"), 1)
+        self.assertEqual(err.getvalue().count(reason), 1)
 
     def test_a_result_folder_that_cannot_be_written_is_found_before_the_model(self):
         make_book(self.book)

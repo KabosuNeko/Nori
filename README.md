@@ -40,8 +40,8 @@ Mở agent ở thư mục này rồi nói, ví dụ:
 Agent đọc [AGENTS.md](AGENTS.md) rồi tự đi tiếp. Sách đang làm nằm ở `books/<tên>/`, sách xong ở
 `books/Epub/`.
 
-Dịch một tập khoảng 80 nghìn từ tiếng Anh tốn chừng 0,5 tới 0,7 USD với model mặc định (ước tính theo giá
-tháng 10/2026, truyện nhiều hội thoại). Số thật nằm ở dòng `Usage:` cuối mỗi lần chạy.
+Dịch một tập khoảng 80 nghìn từ tiếng Anh tốn chừng 0,3 USD với model mặc định, gồm cả QA (suy ra từ một
+chương dịch thật, giá tháng 12/2026). Số thật nằm ở dòng `Usage:` cuối mỗi lần chạy.
 
 ## Trong repo có gì
 

@@ -42,7 +42,7 @@ PROVIDERS = {
 }
 DEFAULT_PROVIDER = "openrouter"
 # One pinned host, so quality and context length cannot change in the middle of a book.
-OPENROUTER_HOST = "StreamLake"
+OPENROUTER_HOST = "deepinfra/fp8"
 # Measured together; see docs/providers.md before changing one.
 TEMPERATURE = 0.38
 SAMPLING = {"top_p": 0.88, "frequency_penalty": 0.05, "presence_penalty": 0.0}
@@ -174,6 +174,8 @@ def request_body(backend: Backend, system: str, user: str, temperature: float, m
             body["reasoning_effort"] = "low"
         if backend.pin_host:
             body["provider"] = {"order": [OPENROUTER_HOST], "allow_fallbacks": False}
+            # The slug alone also matches its flex and priority endpoints.
+            body["service_tier"] = "default"
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     return body
@@ -193,6 +195,17 @@ def _error_message(error: urllib.error.HTTPError) -> str:
         return json.loads(text)["error"]["message"][:300]
     except (ValueError, KeyError, TypeError):
         return text[:300]
+
+
+def _not_served(backend: Backend, problem: str) -> str:
+    """What to change after a 404: every other request would get the same answer."""
+    if backend.provider != "openrouter" or not backend.pin_host:
+        return f"{problem}. Không có máy chủ nào nhận model {backend.model}"
+    lines = Path(__file__).read_text(encoding="utf-8").splitlines()
+    line = next(n for n, text in enumerate(lines, 1) if text.startswith("OPENROUTER_HOST ="))
+    return (f"máy chủ {OPENROUTER_HOST} không phục vụ model {backend.model} ({problem}). "
+            f"Xem máy chủ đang có: https://openrouter.ai/api/v1/models/{backend.model}/endpoints. "
+            f"Chọn một máy chủ rồi đổi OPENROUTER_HOST ở nori/model.py:{line}")
 
 
 def _retry_after(error: urllib.error.HTTPError, default: float) -> float:
@@ -228,6 +241,8 @@ def ask(backend: Backend, system: str, user: str, *, temperature: float = TEMPER
                     finished_keys += 1
                 elif e.code == 429:
                     time.sleep(_retry_after(e, about.retry_wait))
+                elif e.code == 404:
+                    raise BackendUnusable(_not_served(backend, problem)) from e
                 else:
                     raise BackendError(problem) from e
                 continue

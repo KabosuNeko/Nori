@@ -3,10 +3,12 @@ import datetime
 import io
 import json
 import os
+import re
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 from unittest import mock
 
 from helpers import BookCase
@@ -67,6 +69,18 @@ class TestAsk(unittest.TestCase):
             self.ask(keys=())
         self.assertEqual(self.keys, [])
 
+    def test_a_pinned_host_that_is_gone_says_what_to_change(self):
+        with self.assertRaises(BackendUnusable) as caught:
+            self.ask(http_error(404, "No endpoints found for x"), keys=("a", "b"))
+        self.assertEqual(self.keys, ["a"])
+        message = str(caught.exception)
+        for part in ("deepinfra/fp8", "deepseek/deepseek-v4.1-flash", "No endpoints found",
+                     "https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash/endpoints"):
+            self.assertIn(part, message)
+        line = int(re.search(r"nori/model\.py:(\d+)", message)[1])
+        source = Path(model.__file__).read_text(encoding="utf-8").splitlines()
+        self.assertTrue(source[line - 1].startswith("OPENROUTER_HOST ="))
+
     def test_other_failures_are_backend_errors(self):
         for answer in (http_error(503, "down"), http_error(403, "flagged"), urllib.error.URLError("no route"),
                        TimeoutError("read timed out"), ok(None), io.BytesIO(b"{}"), io.BytesIO(b"<html>")):
@@ -112,8 +126,11 @@ class TestRequestBody(unittest.TestCase):
                          ("deepseek-flash", "deepseek/deepseek-v4.1-flash"))
 
     def test_host_is_pinned_unless_asked_not_to(self):
-        self.assertEqual(self.body()["provider"], {"order": ["StreamLake"], "allow_fallbacks": False})
-        self.assertNotIn("provider", self.body(pin_host=False))
+        self.assertEqual(self.body()["provider"], {"order": ["deepinfra/fp8"], "allow_fallbacks": False})
+        # Without it the same slug also matches deepinfra/fp8/flex and /priority.
+        self.assertEqual(self.body()["service_tier"], "default")
+        for other in (self.body(pin_host=False), self.body("deepseek")):
+            self.assertFalse({"provider", "service_tier"} & other.keys())
 
     def test_json_mode(self):
         self.assertEqual(self.body(json_mode=True)["response_format"], {"type": "json_object"})
