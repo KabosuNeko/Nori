@@ -104,9 +104,6 @@ def review_chapter(job: Job, doc: str, html: str, ask_model: bool = True) -> tup
     return html, notes
 
 
-# The one automatic retry
-
-
 def retry_damage(job: Job, doc: str, html: str, broken: list) -> tuple[str | None, str]:
     """(better page or None, what happened)."""
     problems = "\n".join(f"- [{f.type}] {f.src} => {f.dst} ({f.detail})" for f in broken)
@@ -183,9 +180,6 @@ def refuse_answer(source: str, answer: str, before: str) -> str:
     if SENTENCE_END_RE.search(visible_text(source)) and not SENTENCE_END_RE.search(text):
         return "mất dấu kết câu"
     return ""
-
-
-# The model's review
 
 
 def ask_review(job: Job, doc: str, html: str) -> tuple[list[dict], str]:

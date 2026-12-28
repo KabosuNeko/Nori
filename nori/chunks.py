@@ -9,16 +9,12 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 from nori.markup import INLINE_TAGS, is_hidden
 
 CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")
-# Sentence-ending punctuation: cutting at these boundaries keeps every chunk
-# starting/ending on a whole sentence, so the model never loses context to a
-# sentence split across two requests.
+# A sentence cut across two requests loses its context, so cuts fall after these.
 _SENT_END_RE = re.compile(r"[.!?。！？…»\"'”’)\]]$")
 
 
 def count_words(text: str) -> int:
-    """Approximate word count for chunk limits: whitespace-separated non-CJK
-    tokens plus each CJK character counts as one word (CJK text has no
-    spaces, so split() alone would undercount a whole sentence as a word)."""
+    """Every Japanese or Chinese character counts as a word: those texts have no spaces to split at."""
     return sum(1 for tok in text.split() if not CJK_RE.search(tok)) + len(CJK_RE.findall(text))
 
 
@@ -57,17 +53,19 @@ def _split_tag(tag: Tag, soup: BeautifulSoup, max_chars: int, max_words: int) ->
     An inline tag too long by itself is split the same way, so a long letter in
     italics does not become one oversized request.
     """
-    parts = []
+    parts: list[Tag] = []
     length = count = 0
 
     def new_part():
         nonlocal length, count
-        parts.append(soup.new_tag(tag.name, attrs=dict(tag.attrs)))
+        part = soup.new_tag(tag.name)
+        part.attrs = dict(tag.attrs)
+        parts.append(part)
         length = count = 0
 
     new_part()
     for child in list(tag.children):
-        if isinstance(child, str):
+        if not isinstance(child, Tag):
             rest = "" if is_hidden(child) else str(child)
             if rest and length and (length >= max_chars or count >= max_words):
                 new_part()
@@ -99,14 +97,14 @@ def _split_block(block: Tag, soup: BeautifulSoup, max_chars: int, max_words: int
     block.insert_after(*parts)
     block.decompose()
     for part in parts[1:]:
-        part.split_from = parts[0]
+        vars(part)["split_from"] = parts[0]
     return parts
 
 
 def rejoin_split_blocks(soup) -> None:
     """Undo _split_block once every part is translated."""
     for part in soup.find_all(True):
-        first = part.__dict__.get("split_from")
+        first = vars(part).get("split_from")
         if first is not None:
             first.append(" ")
             first.extend(list(part.contents))
@@ -139,31 +137,24 @@ def _followed_by_scene_break(block) -> bool:
     if sib is None:
         return False
     if getattr(sib, "name", "") in (None, ""):
-        # a bare text divider ("* * *") directly in a container
         return is_scene_break(str(sib))
     if getattr(sib, "name", "").lower() in ("img", "svg", "figure"):
         return True
     return is_scene_break(sib)
 
 
-def build_chunks(blocks: list, max_chars: int, max_words: int = 0, soup=None) -> list[list]:
-    """Group blocks into chunks bounded by max_chars and (if >0) max_words.
+def build_chunks(blocks: list, max_chars: int, max_words: int = 0, soup=None) -> list[list[Tag]]:
+    """Group blocks into chunks inside both limits (max_words 0: no word limit).
 
-    Both limits apply; a chunk closes when adding the next block would exceed
-    either, or when the next sibling is a scene divider / <hr> so a POV or
-    scene change never shares one request. A single block already above a
-    limit is split into same-tag parts (needs `soup`) so no request ever
-    exceeds them, even for one huge paragraph. The word limit is what bounds
-    CJK sources, where every character counts as a word.
+    A chunk also closes before a scene divider, so two scenes or points of view
+    never share a request. A block above a limit by itself is split (needs `soup`).
     """
     max_words = max_words or 10**9
     chunks, cur, cur_len, cur_words = [], [], 0, 0
     for b in blocks:
         n, w = _measure(b)
         if is_scene_break(b) and not cur and chunks:
-            # Keep the divider with the scene it closes instead of sending it
-            # as a standalone request (the previous block already closed the
-            # chunk because it is followed by a divider).
+            # With the scene it closes: alone it would cost a request of its own.
             chunks[-1].append(b)
             continue
         if (n > max_chars or w > max_words) and soup is not None:

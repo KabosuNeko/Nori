@@ -7,7 +7,7 @@ import copy
 import re
 import warnings
 
-from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString
+from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString, Tag
 from bs4.element import CData, PreformattedString
 
 from nori.epub import Book
@@ -59,15 +59,11 @@ KEEP_ATTRS = {
 # in-place rewrite delete anything it could not round-trip (<br> glued two
 # lines, <img>/<svg> vanished).
 ATOMIC_TAGS = ("br", "wbr", "hr", "img", "svg", "math", "audio", "video", "object", "iframe", "embed", "canvas")
-# Placeholder the model sees, and the private-use pair it is swapped for while
-# the block text runs through restore/sanitize (PUA chars survive parsing and
-# cannot appear in a novel, so nothing else is ever mistaken for one).
+# What the model sees, and the private-use pair it becomes while the text is parsed:
+# those characters survive parsing and never appear in a novel.
 PLACEHOLDER_RE = re.compile(r"\[\[#(\d+)[^\]]*\]\]")
 _PLACE_HOLD = re.compile("\ue000(\\d+)\ue001")
-# Literal "[[" / "]]" in the source are swapped for these PUA markers before
-# tokenising (they would otherwise collide with the sentinel syntax) and swapped
-# back by rewrite_block, so a paragraph that uses brackets keeps both its text
-# and its atomic tags.
+# Stand in for a literal "[[" or "]]" of the book, which would read as a token.
 _LIT_OPEN = "\ue002"
 _LIT_CLOSE = "\ue003"
 TOKEN_RE = re.compile(r"\[\[([a-z]+)([^\]]*)\]\](.*?)\[\[/\1\]\]", re.DOTALL)
@@ -96,8 +92,7 @@ BLOCK_TAGS = (
 # EPUBs often do). They are not yieldable blocks themselves, so their bare text
 # is wrapped in <p> first or it would never be sent to the model.
 _CONTAINER_TAGS = ("body", "section", "article", "aside", "header", "footer", "main", "nav", "div")
-# Never translatable; also act as run boundaries so their code/CSS is not
-# accidentally wrapped and sent to the model.
+# Never translatable; they end a run, or their code would be wrapped and sent to the model.
 _SKIP_TAGS = ("script", "style", "template", "head", "title", "meta", "link")
 
 
@@ -107,13 +102,7 @@ def is_hidden(node) -> bool:
 
 
 def _wrap_orphan_text(soup: BeautifulSoup) -> None:
-    """Wrap bare text runs of a layout container into <p> blocks.
-
-    A leaf <div> is left alone (the div fallback in iter_blocks yields it
-    whole); every other container wraps each run of phrasing content between
-    its nested blocks, so text sitting directly in <body>/<div> is translated
-    instead of being skipped.
-    """
+    """Put bare text between the blocks of a container into <p>, or it would never be translated."""
 
     def is_block(node) -> bool:
         name = getattr(node, "name", None)
@@ -121,13 +110,12 @@ def _wrap_orphan_text(soup: BeautifulSoup) -> None:
             return False
         if name in _SKIP_TAGS or name in BLOCK_TAGS or name in _CONTAINER_TAGS:
             return True
-        # Structured wrappers that are not block tags themselves (ol, table,
-        # figure, tr, ...) also close a run of phrasing content.
+        # ol, table, figure, tr, ... close a run too.
         return node.find((*BLOCK_TAGS, "div")) is not None
 
     for tag in soup.find_all(_CONTAINER_TAGS):
         if tag.name == "div" and not tag.find((*BLOCK_TAGS, "div")):
-            continue  # leaf div: yielded by the div fallback below
+            continue  # iter_blocks yields it whole
         run = []
         runs = []
         for child in list(tag.children):
@@ -283,7 +271,6 @@ def protect_node(node, table: dict) -> str:
         for k, v in node.attrs.items():
             if k not in KEEP_ATTRS.get(name, ("id",)):
                 continue
-            # BeautifulSoup stores class/rel as lists -> join to one value.
             if isinstance(v, list):
                 v = " ".join(v)
             parts.append(f' {k}="{_esc_attr(v)}"')
@@ -436,12 +423,10 @@ def rewrite_block(block, translated: str, table: dict) -> None:
         block.append(_copy_table_node(table[idx]))
 
 
-# Placeholder/sentinel brackets are stripped from the context tail so the tail
-# can never contain a ']' that would end the marker early.
 ANY_TOKEN_RE = re.compile(r"\[\[[^\]]*\]\]")
 
 
-def parse_page(html: str, src: str = "") -> tuple:
+def parse_page(html: str, src: str = "") -> tuple[BeautifulSoup, list[Tag]]:
     """(soup, text blocks), with furigana dropped for a Japanese or Chinese source."""
     soup = BeautifulSoup(html, "html.parser")
     if src in ("ja", "zh"):
@@ -449,7 +434,7 @@ def parse_page(html: str, src: str = "") -> tuple:
     return soup, list(iter_blocks(soup))
 
 
-def placeholder_ids(text: str) -> collections.Counter:
+def placeholder_ids(text: str) -> collections.Counter[int]:
     return collections.Counter(int(i) for i in PLACEHOLDER_RE.findall(text))
 
 

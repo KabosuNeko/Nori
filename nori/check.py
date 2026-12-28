@@ -64,7 +64,7 @@ class Page:
         return sum(is_scene_break(tag) for tag in self.soup.find_all(["hr", "p", "div"]))
 
     def ids(self) -> set[str]:
-        return {tag["id"] for tag in self.soup.find_all(id=True)}
+        return {str(tag["id"]) for tag in self.soup.find_all(id=True)}
 
 
 def foreign_scripts(text: str) -> list[str]:

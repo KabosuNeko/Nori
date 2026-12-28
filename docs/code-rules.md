@@ -32,7 +32,8 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 - Sửa lỗi ở gốc: tìm mọi chỗ gọi hàm đó, sửa một lần ở hàm chung, có test đỏ trước.
 - Comment nói vì sao, và chỉ khi thiếu nó người sau sẽ làm hỏng. Cắt góc có chủ ý thì ghi
   `shortcut: <giới hạn>, <khi nào cần nâng>`.
-- Ghi file qua `write_text`, `write_json` hoặc `write_epub`: chúng ghi file tạm rồi mới thay. Lệnh nào
+- Ghi file qua `write_text`, `write_json` hoặc `write_epub`; loại file khác thì dùng `files.replacing`. Chúng ghi file
+  tạm rồi mới thay. Lệnh nào
   nhận đường dẫn kết quả thì gọi `refuse_overwrite` trước.
 - File không đọc hay ghi được thì để lỗi bay lên `__main__.call`: nó in một dòng `LỖI` và trả mã 1. Chỉ bắt lại
   để thêm bước kế. Gọi sai thì `parser.error`, mã 2.
