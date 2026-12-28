@@ -129,6 +129,9 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
    |---|---|---|
    |5|80|[54] Leon nói với Luxion: tôi -> tao; [76] Leon gọi Marie: anh -> cô|
    ```
+
+   Số chương là thứ tự trong spine, không phải số in trong sách. `cast.txt` không có luật cho cặp đó thì ghi "chưa
+   chắc" và đưa vào bảng hỏi cuối, đừng tự đặt luật. Rà hết cuốn rồi mới sửa một lượt, theo mục **Sửa đại từ**.
 4. **Đọc đối chiếu** gốc và dịch ở đầu, giữa, cuối sách: tên riêng, đoạn sót, giọng kể, câu bị động thiếu "được" hay
    "bị", thuật ngữ và thành ngữ dịch từng chữ.
 5. Xong cả bốn, và `xung-ho.md` đủ mọi chương, thì ghi mốc:
