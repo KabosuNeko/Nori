@@ -4,13 +4,13 @@ import datetime
 import io
 import json
 import os
-import re
+import subprocess
+import sys
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from email.message import Message
-from pathlib import Path
 from unittest import mock
 
 from helpers import BookCase
@@ -50,7 +50,7 @@ class TestAsk(unittest.TestCase):
         with (
             mock.patch.object(urllib.request, "urlopen", urlopen),
             mock.patch("time.sleep") as self.sleep,
-            mock.patch.dict(model.KEYS, {provider: list(keys)}),
+            mock.patch.object(model, "api_keys", return_value=list(keys)),
             mock.patch.dict(model._next_key, {provider: 0}),
             mock.patch.dict(model.USAGE),
         ):
@@ -94,9 +94,7 @@ class TestAsk(unittest.TestCase):
             "https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash/endpoints",
         ):
             self.assertIn(part, message)
-        line = int(re.search(r"nori/model\.py:(\d+)", message)[1])
-        source = Path(model.__file__).read_text(encoding="utf-8").splitlines()
-        self.assertTrue(source[line - 1].startswith("OPENROUTER_HOST ="))
+        self.assertIn("đổi OPENROUTER_HOST ở nori/model.py", message)
 
     def test_other_failures_are_backend_errors(self):
         for answer in (
@@ -144,7 +142,7 @@ class TestAsk(unittest.TestCase):
             return ok()
 
         with (
-            mock.patch.dict(model.KEYS, openrouter=["k1", "k2"]),
+            mock.patch.object(model, "api_keys", return_value=["k1", "k2"]),
             mock.patch("time.sleep"),
             mock.patch.object(urllib.request, "urlopen", urlopen),
         ):
@@ -224,6 +222,12 @@ class TestCost(unittest.TestCase):
 
 
 class TestKeys(unittest.TestCase):
+    def test_env_file_is_not_touched_before_a_request_needs_a_key(self):
+        """Commands that never call the model have no business reading the keys."""
+        code = "from pathlib import Path; Path.read_text = Path.exists = None; import nori.run"
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_numbered_keys_in_order_and_nothing_else(self):
         env = {
             "OPENROUTER_API_KEY_10": "fourth",
@@ -250,7 +254,7 @@ class TestTextOption(BookCase):
     def test_answer_and_failure(self):
         code, out, _ = self.run_command(run.main, "--text", "hi")
         self.assertEqual((code, out), (0, "[VI] hi\n"))
-        with mock.patch.dict(model.KEYS, openrouter=[]):
+        with mock.patch.object(model, "api_keys", return_value=[]):
             out = io.StringIO()
             with mock.patch("sys.stderr", out), mock.patch("time.sleep"):
                 self.assertEqual(run.main(["--text", "hi"]), 1)

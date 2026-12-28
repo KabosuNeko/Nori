@@ -260,7 +260,7 @@ class TestExitCodes(RunCase):
 
     def test_manifest_records_the_book_and_no_key(self):
         make_book(self.book)
-        with mock.patch.dict(model.KEYS, openrouter=["sk-or-secret"]):
+        with mock.patch.object(model, "api_keys", return_value=["sk-or-secret"]):
             self.translate()
         manifest = read_json(self.cache / "manifest.json")
         self.assertEqual((manifest["input"], manifest["chapters"], manifest["translated"]), ("source.epub", 2, 2))
@@ -313,7 +313,7 @@ class TestNoWastedCalls(RunCase):
 
         with (
             mock.patch.object(urllib.request, "urlopen", broke),
-            mock.patch.dict(model.KEYS, openrouter=["k"]),
+            mock.patch.object(model, "api_keys", return_value=["k"]),
             mock.patch("sys.stdout", io.StringIO()),
             mock.patch("sys.stderr", io.StringIO()) as err,
             mock.patch("time.sleep"),
