@@ -26,3 +26,7 @@ Lady Seraphine	nữ, 28 tuổi, con người, quý tộc, đội trưởng Hội
 
 # --- Giai đoạn 3 (từ chương 10): Kazuma thành anh hùng ---
 @ch10+	Thuộc hạ/NPC gọi Kazuma là "đại nhân"; Kazuma xưng "ta" khi nói với thuộc hạ, vẫn xưng "tôi" khi nói với Aria/Hank.
+
+# --- Người kể: lời kể xưng gì, và khi nói một mình hoặc nghĩ trong đầu xưng gì ---
+# Dòng @pov luôn được nhắc cạnh lời thoại, kể cả khi tên nhân vật không có trong đoạn.
+@pov ch1+: Kazuma (lời kể xưng "tôi"; nói một mình hoặc nghĩ trong đầu xưng "mình")
