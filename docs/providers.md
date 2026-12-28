@@ -34,6 +34,8 @@
 - `deepseek` đắt gấp đôi trong giờ cao điểm: 08:00-11:00 và 13:00-17:00 giờ Việt Nam, thứ Hai tới thứ Sáu.
 - QA thêm một lượt gọi mỗi chương, gửi lại cả bản gốc lẫn bản dịch.
 - Nhắc xưng hô trước từng lời thoại chiếm khoảng hai phần ba chữ gửi đi ở truyện nhiều hội thoại
-  (một bản trích 3 chương: 451 nghìn ký tự, còn 170 nghìn nếu dùng `--hint-once-per-chunk`). Thử thật một
-  chương nhiều hội thoại, mỗi kiểu một lần: xưng hô đúng 46/49 lời thoại ở cả hai, tiền 0,021 so với 0,007 USD.
-  Một chương chưa đủ để đổi mặc định.
+  (một bản trích 3 chương: 451 nghìn ký tự, còn 170 nghìn nếu dùng `--hint-once-per-chunk`). Thử thật ba
+  chương, mỗi kiểu một lần: nhắc từng lời sai xưng hô 10/129 lời thoại, nhắc một lần sai 16/129; tiền 0,052 so với
+  0,018 USD. Lỗi của kiểu nhắc một lần dồn vào một chương,
+  nơi model trôi khỏi luật giữa đoạn, nên mặc định vẫn là nhắc từng lời. Đổi lại,
+  nhắc từng lời đôi khi làm model chép cả lời nhắc hoặc trả sai dạng, phải gọi lại.
