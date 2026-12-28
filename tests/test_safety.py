@@ -6,8 +6,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import types
 import unittest
+import urllib.error
 import zipfile
 from unittest import mock
 
@@ -389,3 +391,92 @@ class TestRetiredChapter(InTempDir):
         run_main(self.path("goc.epub"), "--out", self.path("v.epub"), model=fake_model(sent))
         self.assertEqual(sent.count("QA"), 1)
         self.assertIn("OEBPS__chap1.xhtml.qa.json", os.listdir(self.path("cache-cu", "lan-1")))
+
+
+class TestLintExitCode(InTempDir):
+    def lint(self, *cached):
+        make_book(self.path("goc.epub"))
+        for name in cached:
+            te._atomic_write_text(self.path("c", f"OEBPS__{name}.xhtml.html"),
+                                  page("<h1>Chương</h1><p>Một câu “dài” vừa đủ để lint không kêu ca gì về độ dài.</p>"))
+        with mock.patch.object(te, "lint_chapter", return_value=[]):
+            return run_main(self.path("goc.epub"), "--lint", "--cache-dir", self.path("c"))
+
+    def test_nothing_cached_is_a_failure(self):
+        code, out, err = self.lint()
+        self.assertEqual(code, 1)
+        self.assertIn("OEBPS/chap1.xhtml", out + err)
+
+    def test_missing_chapter_is_named_and_fails(self):
+        code, out, err = self.lint("chap1")
+        self.assertEqual(code, 1)
+        self.assertIn("OEBPS/chap2.xhtml", out + err)
+
+    def test_complete_and_clean_passes(self):
+        self.assertEqual(self.lint("chap1", "chap2")[0], 0)
+
+
+class TestNoWastedCalls(InTempDir):
+    def many(self):
+        make_book(self.path("goc.epub"))
+        book = te.read_epub(self.path("goc.epub"))
+        opf = book["entries"][book["opf_name"]].decode()
+        names = [f"x{i}" for i in range(8)]
+        opf = opf.replace("</manifest>", "".join(
+            f'<item id="{n}" href="{n}.xhtml" media-type="application/xhtml+xml"/>' for n in names) + "</manifest>")
+        opf = opf.replace("</spine>", "".join(f'<itemref idref="{n}"/>' for n in names) + "</spine>")
+        make_book(self.path("goc.epub"), {n: page(f"<p>Chapter {n}.</p>").encode() for n in names},
+                  {book["opf_name"]: opf.encode()})
+
+    def test_interrupt_stops_the_queued_chapters(self):
+        self.many()
+        sent = []
+
+        def interrupted(futures):
+            next(iter(futures)).result()
+            raise KeyboardInterrupt
+
+        def slow(*args, **kwargs):
+            threading.Event().wait(0.05)
+            return fake_model(sent)(*args, **kwargs)
+        with mock.patch.object(te, "as_completed", interrupted), self.assertRaises(KeyboardInterrupt):
+            run_main(self.path("goc.epub"), "--parallel", "2", "--no-qa-chapter", model=slow)
+        self.assertLess(len(sent), 8)
+
+    def test_no_credit_stops_the_whole_run_at_once(self):
+        self.many()
+        calls = []
+
+        def broke(request, timeout=None):
+            calls.append(1)
+            raise urllib.error.HTTPError("u", 402, "x", {}, io.BytesIO(b'{"error": {"message": "no credit"}}'))
+        with mock.patch.object(te.urllib.request, "urlopen", broke), mock.patch.object(te, "OPENROUTER_KEYS", ["k"]):
+            code, _out, err = run_main(self.path("goc.epub"), model=te.translate)
+        self.assertEqual((code, len(calls)), (1, 1))
+        self.assertIn("no credit", err)
+
+    def test_a_second_key_is_tried_when_the_first_has_no_credit(self):
+        used = []
+
+        def answer(request, timeout=None):
+            used.append(request.headers["Authorization"])
+            if used[-1].endswith("a"):
+                raise urllib.error.HTTPError("u", 402, "x", {}, io.BytesIO(b"{}"))
+            return contextlib.closing(io.BytesIO(b'{"choices": [{"message": {"content": "ok"}}]}'))
+        with mock.patch.object(te.urllib.request, "urlopen", answer), mock.patch.dict(te._KEY_IDX, OPENROUTER=0), \
+                mock.patch.object(te, "OPENROUTER_KEYS", ["a", "b"]), mock.patch.object(te.time, "sleep"):
+            self.assertEqual(te.translate("m", "s", "u", 0, 1, 1), "ok")
+
+    def test_broken_package_is_reported_before_the_model_is_called(self):
+        make_book(self.path("goc.epub"))
+        with zipfile.ZipFile(self.path("goc.epub")) as z:
+            entries = {n: z.read(n) for n in z.namelist() if not n.endswith(".css")}
+        with zipfile.ZipFile(self.path("goc.epub"), "w") as z:
+            for name, data in entries.items():
+                z.writestr(name, data)
+        for flags in ((), ("--dry-run",)):
+            sent = []
+            code, _out, err = run_main(self.path("goc.epub"), *flags, model=fake_model(sent))
+            self.assertNotEqual(code, 0)
+            self.assertIn("style.css", err)
+            self.assertEqual(sent, [])

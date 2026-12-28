@@ -221,7 +221,7 @@ _KEY_LOCK = threading.Lock()
 
 def _api_key(name: str, keys: list, rotate: bool = True) -> str:
     if not keys:
-        raise RuntimeError(f"{name}_API_KEY is not set. {_KEY_HELP[name]}")
+        raise BackendUnusable(f"{name}_API_KEY is not set. {_KEY_HELP[name]}")
     with _KEY_LOCK:
         key = keys[_KEY_IDX[name] % len(keys)]
         if rotate:
@@ -1618,6 +1618,14 @@ class BackendRequest(RuntimeError):
     pass
 
 
+class BackendUnusable(BackendRequest):
+    """No key, no credit, or the run is stopping: every further request would fail too."""
+
+
+# Set once the run is over, so threads stop before their next request.
+STOP = threading.Event()
+
+
 def translate(model: str, system: str, user: str, temperature: float, max_tokens: int,
               timeout: int, json_mode: bool = False,
               provider: str = DEFAULT_PROVIDER,
@@ -1671,6 +1679,8 @@ def _chat_with_retry(label, url, keys, get_key, make_payload, make_headers, time
         for _ in range(nkeys):
             if delay:
                 time.sleep(delay)
+            if STOP.is_set():
+                raise BackendUnusable("đã dừng, không gửi thêm")
             key = get_key()
             payload = make_payload()
             req = urllib.request.Request(
@@ -1708,13 +1718,17 @@ def _chat_with_retry(label, url, keys, get_key, make_payload, make_headers, time
                             retry_sec = retry_default
                     time.sleep(min(max(1, retry_sec), 120))
                     continue
+                if e.code in (401, 402):  # this key is refused or has no credit; another may work
+                    last_err = BackendRequest(f"{label} HTTP {e.code}: {err_msg or body[:300]}")
+                    out_of_quota += 1
+                    continue
                 if e.code in backend_codes:
                     raise BackendRequest(f"{label} backend error ({e.code}): {err_msg[:200]}")
                 raise RuntimeError(f"{label} HTTP {e.code}: {err_msg or body[:300]}") from e
             except OSError as e:  # URLError, plus read timeouts/resets urlopen leaves raw
                 raise ServerError(str(e)) from e
         if out_of_quota == nkeys:
-            break
+            raise BackendUnusable(str(last_err))
         time.sleep(outer_wait)
     raise last_err if last_err is not None else BackendRequest(f"{label}: all keys failed")
 
@@ -2104,6 +2118,8 @@ def translate_chunk(model, system, fallback_system, sources, temperature, max_to
             if items is not None:
                 return strip_copied_context(items, context)
             last_err = ValueError(f"bad JSON shape: {resp[:120]!r}")
+        except BackendUnusable:
+            raise
         except Exception as e:
             last_err = e
         time.sleep(0.5 * (2 ** attempt))
@@ -3503,6 +3519,11 @@ def main():
                    help="append the reading layout CSS to an existing EPUB and write it out -- no translation. "
                         "Output defaults to overwriting the input; use --out to keep the input.")
     args = p.parse_args()
+    STOP.clear()
+    # A log file must show progress while the run is going, with errors in their place.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(line_buffering=True)
 
     if args.model is None:
         if args.provider == "deepseek":
@@ -3547,8 +3568,10 @@ def main():
         book = read_epub(args.input)
         raw_pages = {doc: book["entries"][doc] for doc in book["spine"] if doc in book["entries"]}
         normalize_encoding(book)
-    except (zipfile.BadZipFile, ValueError, ET.ParseError) as e:
-        p.error(f"cannot read epub {args.input}: {e}")
+        with tempfile.TemporaryDirectory() as tmp:
+            write_epub(book, os.path.join(tmp, "check.epub"), {})
+    except (zipfile.BadZipFile, ValueError, RuntimeError, ET.ParseError) as e:
+        p.error(f"không dùng được {args.input}: {e}. Xem chi tiết: repair.py {args.input}")
 
     if args.apply_css:
         n_css = apply_reading_css(book) if not args.no_relax_css else 0
@@ -3603,9 +3626,8 @@ def main():
         if args.no_cache or not args.cache_dir:
             p.error("--lint needs chapter cache (do not use --no-cache)")
         results = lint_book(book, args, src, dst, glossary_text, anchors_text)
-        if not results:
-            print("No cached chapters to lint.")
-            return
+        missing = [doc for doc in book["spine"] if doc in book["entries"] and doc not in results
+                   and _parse_chapter_blocks(book["entries"][doc].decode("utf-8", errors="replace"))[1]]
         total_high = 0
         for doc, findings in results.items():
             high = len(lint_high(findings))
@@ -3615,7 +3637,9 @@ def main():
             for f in findings[:8]:
                 print(f"  [{f.get('severity')}/{f.get('type')}] {f.get('detail')}")
         print(f"Lint complete: {len(results)} chapter(s), {total_high} HIGH finding(s).")
-        if total_high:
+        if missing:
+            print(f"THIẾU {len(missing)} chương chưa dịch trong {args.cache_dir}: {', '.join(missing)}")
+        if total_high or missing:
             sys.exit(1)
         return
 
@@ -3718,7 +3742,10 @@ def main():
                 chapter_context=dynamic_cast)
         except Exception as e:
             with print_lock:
-                print(f"  [{i}/{total}] {doc}: FAILED ({e})", file=sys.stderr)
+                if not STOP.is_set():
+                    print(f"  [{i}/{total}] {doc}: FAILED ({e})", file=sys.stderr)
+                if isinstance(e, BackendUnusable):
+                    STOP.set()
             return doc, None
         new_html, note, err = review_chapter(book, doc, new_html, args, glossary_text,
                                                  cast_text, cast_hint, instructions_text,
@@ -3756,11 +3783,16 @@ def main():
         with ThreadPoolExecutor(max_workers=args.parallel) as ex:
             futures = [ex.submit(_translate_one, doc, i)
                        for i, doc in enumerate(book["spine"], 1)]
-            for fut in as_completed(futures):
-                doc, new_html = fut.result()
-                if new_html is not None:
-                    changed[doc] = new_html.encode("utf-8")
-                    ok_docs += 1
+            try:
+                for fut in as_completed(futures):
+                    doc, new_html = fut.result()
+                    if new_html is not None:
+                        changed[doc] = new_html.encode("utf-8")
+                        ok_docs += 1
+            except BaseException:
+                STOP.set()
+                ex.shutdown(cancel_futures=True)
+                raise
     else:
         for i, doc in enumerate(book["spine"], 1):
             doc, new_html = _translate_one(doc, i)
