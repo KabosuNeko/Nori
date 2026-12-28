@@ -5,6 +5,8 @@ import argparse
 import datetime
 import os
 import sys
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 from nori.cache import LINT, PAGE, REVIEW, chapter_file, outdated, read_chapter, retire
@@ -110,18 +112,21 @@ def status(argv=None) -> int:
     folder = parser.parse_args(argv).folder
     try:
         job = open_folder(folder)
-    except (OSError, ValueError) as e:
-        print(f"LỖI: {e}\nBước kế: chép sách thành {folder}/goc.epub.", file=sys.stderr)
+    except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
+        source = folder / "goc.epub"
+        print(f"LỖI: {e}\nBước kế: " + (f".venv/bin/python -m nori repair {source}" if source.exists()
+                                       else f"chép sách thành {source}"), file=sys.stderr)
         return 1
     print(f"{job.book['title'] or folder.name}: nguồn {job.src}, {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ")
     steps = [original_step(folder)]
-    # Many Vietnamese books say "en", so the files decide before the language does.
-    translating = any((folder / name).exists() for name in (CACHE, "ban-dich.epub", "boi-canh.md", *SUPPORT))
-    formatting = (folder / "work").is_dir()
-    if translating or not formatting and job.src != "vi":
+    # Many Vietnamese books say "en", so files decide, not the language.
+    if any((folder / name).exists() for name in (CACHE, "ban-dich.epub", "boi-canh.md", *SUPPORT)):
         steps += translation_steps(folder, job)
-    if formatting or not translating and job.src == "vi":
+    if (folder / "work").is_dir() or len(steps) == 1 and job.src == "vi":
         steps += format_steps(folder)
+    if len(steps) == 1:
+        steps.append(("bắt đầu làm", "chưa có file nào cho biết là dịch hay chỉ format",
+                      "dịch thì bước 2-3 của skill translate-epub; chỉ format thì bước 2 của skill format-epub"))
     todo = None
     for name, problem, following in steps:
         print(f"  [{' ' if problem else 'x'}] {name}" + (f": {problem}" if problem else ""))

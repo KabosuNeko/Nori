@@ -55,7 +55,8 @@ class FolderCase(BookCase):
 
 class TestStatus(FolderCase):
     def test_a_translation_from_the_first_file_to_the_format_folder(self):
-        self.assertIn("bước 2-3", self.next_step())
+        # Nothing yet says whether this book is to be translated or only formatted.
+        self.assertRegex(self.next_step(), "translate-epub.*format-epub")
         self.write("boi-canh.md", "glossary.txt", "cast.txt", "instructions.txt")
         self.assertIn("dịch thử", self.next_step())
         write_text(self.folder / "goc_vi_cache" / "OEBPS__chap1.xhtml.html", "<p>Chào.</p>")
@@ -116,7 +117,11 @@ class TestStatus(FolderCase):
     def test_no_book_yet(self):
         code, _, err = self.run_command(workspace.status, self.dir / "khong-co")
         self.assertEqual(code, 1)
-        self.assertIn("Bước kế", err)
+        self.assertIn("chép sách thành", err)
+        (self.folder / "goc.epub").write_bytes(b"khong phai zip")
+        code, _, err = self.run_command(workspace.status, self.folder)
+        self.assertEqual(code, 1)
+        self.assertIn("nori repair", err)
 
 
 class TestRetranslate(FolderCase):
