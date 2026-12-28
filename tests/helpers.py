@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -103,3 +105,7 @@ def chunk_words(words):
     provider = model.PROVIDERS["openrouter"]
     small = model.Provider(**{**vars(provider), "chunk_words": words})
     return mock.patch.dict(model.PROVIDERS, openrouter=small)
+
+
+def run_nori(*args, **options):
+    return subprocess.run([sys.executable, "-m", "nori", *map(str, args)], capture_output=True, text=True, **options)
