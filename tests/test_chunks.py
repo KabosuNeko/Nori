@@ -98,6 +98,49 @@ class TestChunking(unittest.TestCase):
             self.assertEqual(t.count("Stop.") * 50, len(t.split()))
 
 
+class TestSplitParagraph(unittest.TestCase):
+    """The exact cuts: another cut is another request, and a chapter translated halfway would not line up."""
+
+    def split(self, html, chars=10**6, words=0):
+        soup = BeautifulSoup(html, "html.parser")
+        found = chunks.build_chunks(list(markup.iter_blocks(soup)), chars, words, soup)
+        self.assertTrue(all(len(chunk) == 1 for chunk in found))
+        pieces = [chunk[0].decode_contents() for chunk in found]
+        chunks.rejoin_split_blocks(soup)
+        self.joined = soup
+        return pieces
+
+    def test_japanese_is_cut_after_a_sentence_and_counted_by_character(self):
+        self.assertEqual(
+            self.split("<p>雨が降る。風も吹く！夜は長い。</p>", words=11), ["雨が降る。風も吹く！", "夜は長い。"]
+        )
+        self.assertEqual(
+            self.split("<p>雨が降る。風も吹く！夜は長い。</p>", chars=6), ["雨が降る。", "風も吹く！", "夜は長い。"]
+        )
+
+    def test_japanese_without_a_sentence_end_is_cut_at_the_limit(self):
+        self.assertEqual(self.split("<p>あいうえおかきくけこ</p>", words=4), ["あいうえ", "おかきく", "けこ"])
+
+    def test_nested_tags_stay_closed_in_every_piece(self):
+        html = '<p class="x">One two. <i>Three <b>four five. Six</b> seven.</i> Eight.</p>'
+        self.assertEqual(
+            self.split(html, words=3),
+            ["One two.<i>Three </i>", "<i><b>four five. Six</b></i>", "<i> seven.</i> Eight."],
+        )
+        self.assertEqual(self.joined.p["class"], ["x"])
+        # The space before <i> is lost where a cut could fall, so only the words are compared.
+        self.assertEqual("".join(self.joined.p.get_text().split()), "Onetwo.Threefourfive.Sixseven.Eight.")
+
+    def test_an_image_in_a_long_paragraph_is_kept_once(self):
+        pieces = self.split('<p>One two three. <img src="a.jpg"/> Four five six.</p>', words=3)
+        self.assertEqual("".join(pieces).count("<img"), 1)
+        self.assertEqual(len(self.joined.find_all("img")), 1)
+
+    def test_a_sentence_longer_than_the_limit_is_cut_between_words(self):
+        self.assertEqual(self.split("<p>one two three four five</p>", words=2), ["one two", "three four", "five"])
+        self.assertEqual(self.split("<p>one two three four five</p>", chars=9), ["one two", "three", "four five"])
+
+
 class TestSceneBreaks(unittest.TestCase):
     def test_a_chunk_ends_at_a_scene_break(self):
         for divider, first in (("<hr/>", 1), ("<p>* * *</p>", 2)):
