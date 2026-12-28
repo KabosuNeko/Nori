@@ -1,9 +1,10 @@
 """Đóng gói work/ thành sau.epub rồi chạy trọn vòng kiểm tra trên chính file đó.
 
-    python kiem_tra.py books/<ten> [trang ...]
+    python kiem_tra.py books/<ten> [--da-chuan-dau-cau] [trang ...]
 
 trang là đường dẫn trong work/, ví dụ OEBPS/ch003.xhtml. Thêm @N để bỏ qua N phần
 tử đầu của body và chụp đoạn giữa hoặc cuối chương: OEBPS/ch003.xhtml@40.
+--da-chuan-dau-cau: sách đã qua dau_cau.py, so chữ mà bỏ qua kiểu dấu câu và khoảng trắng.
 """
 import os
 import shutil
@@ -85,6 +86,8 @@ def touches_right_edge(shot: Path) -> bool:
 
 def main() -> int:
     folder, pages = Path(sys.argv[1]).resolve(), sys.argv[2:]
+    punctuation = ["--ignore-punctuation"] if "--da-chuan-dau-cau" in pages else []
+    pages = [p for p in pages if not p.startswith("--")]
     before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
     pack(folder / "work", after)
     # Old screenshots would show a package that no longer exists.
@@ -92,8 +95,9 @@ def main() -> int:
     shots.mkdir()
     status = {}
 
-    compare = subprocess.run([sys.executable, str(ROOT / "repair.py"), "--compare", str(before), str(after)])
-    status["So chữ và ảnh"] = "ĐẠT" if compare.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
+    compare = subprocess.run([sys.executable, str(ROOT / "repair.py"), "--compare", str(before), str(after),
+                              *punctuation])
+    status["So chữ và ảnh" + (" (bỏ qua dấu câu)" if punctuation else "")] = "ĐẠT" if compare.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
 
     layout = layout_problems(after)
     print("\n".join(layout), flush=True)

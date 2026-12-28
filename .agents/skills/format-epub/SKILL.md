@@ -13,8 +13,9 @@ Làm trọn việc rồi mới báo. Không dừng giữa chừng để hỏi, t
 
 |Tự làm, không hỏi|Gom lại, hỏi một lần ở cuối|Không bao giờ|
 |---|---|---|
-|CSS, bố cục, mục lục, lỗi đóng gói|Sửa chữ, dấu câu, khoảng trắng (kể cả nbsp)|Ghi đè bản gốc|
+|CSS, bố cục, mục lục, lỗi đóng gói|Sửa chữ; dấu câu và khoảng trắng của bản phát hành chính thức|Ghi đè bản gốc|
 |Xóa chữ của trang web đúng mẫu trong [quy-uoc.md](quy-uoc.md)|Chữ web chưa có mẫu|Dịch lại, viết lại câu|
+|Chuẩn dấu câu cho sách web, fan dịch (bước 4)|Đoạn có ngoặc kép không khớp cặp| |
 |Tên sách, tác giả đã thấy rõ trong sách|Tên sách, tác giả chưa chắc|Đổi tên riêng, xưng hô|
 | |Thay, cắt, xóa ảnh|Xóa ghi công, lời người dịch, lời tác giả|
 
@@ -38,9 +39,12 @@ Chạy mọi lệnh ở gốc repo. `<ten>` là tên ngắn không dấu của s
    Sửa xong thì rà lại **từng dòng** của bảng CSS, "Bố cục", "Ảnh", "Thông tin sách"
    trong quy-uoc.md với sách này, nhất là ngắt cảnh, ghi chú, lời tác giả, tên phần.
    Script sửa hàng loạt để trong `books/<ten>/`, không để trong repo.
-4. **Đóng gói và kiểm tra** theo vòng lặp dưới đây.
+4. **Đóng gói và kiểm tra** theo vòng lặp dưới đây. Sách web hoặc fan dịch: khi so chữ
+   đã đạt thì chạy `.venv/bin/python .agents/skills/format-epub/dau_cau.py
+   books/<ten>/work`, ghi lại số chỗ nó in ra, rồi chạy lại vòng kiểm tra với
+   `--da-chuan-dau-cau`. Đoạn nó báo không khớp cặp thì đưa vào câu hỏi cuối.
 5. **Ghi nhật ký** `books/<ten>/nhat-ky.md`: đã đổi gì, số chỗ chữ web đã xóa
-   theo từng mẫu, phần chưa sửa.
+   theo từng mẫu, số chỗ dấu câu từng loại, khoảng nghỉ đã giữ, phần chưa sửa.
 6. **Giao sách** theo mục "Xong".
 
 ## Vòng kiểm tra
@@ -95,3 +99,7 @@ Khi chủ sách chê hoặc sửa một điều áp dụng được cho sách kh
 đây. Chuyện riêng của một cuốn thì ghi vào nhật ký của bộ đó.
 
 - 2026-12-28: giữ dấu câu trong số chương, "1." không thành "1".
+- 2026-12-28: sách web hoặc fan dịch thì tự áp dụng chuẩn dấu câu, không cần hỏi, ghi số
+  chỗ vào nhật ký. Bản phát hành chính thức thì vẫn hỏi.
+- 2026-12-28: đoạn trống dày và không đều là rác web, không phải khoảng nghỉ. Chỉ giữ
+  khoảng nghỉ ở chỗ thật sự chuyển cảnh, liệt kê những chỗ đã giữ.

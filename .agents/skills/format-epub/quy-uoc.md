@@ -28,7 +28,7 @@ Chỉ giữ CSS thuộc cấu trúc sách: `text-indent`, `margin` trên dưới
 |Ngắt cảnh|Giữa trang, cách trên dưới 1.5em, giữ ký hiệu của bản gốc|`p.br`, `hr`|
 |Đổi góc nhìn (POV)|Giữa trang, đậm|`p.pov`|
 |Ghi chú người dịch, lời tác giả|Giữ lại, 0.9em|`.note`|
-|Khoảng nghỉ vốn là đoạn trống|Thêm khoảng cách, bỏ đoạn trống|`p.gap`|
+|Khoảng nghỉ vốn là đoạn trống|Chỉ ở chỗ chuyển cảnh: đổi nơi, nhảy thời gian. Đoạn trống khác thì bỏ|`p.gap`|
 |Căn giữa, căn phải có chủ ý|Giữ|`p.c`, `p.r`|
 |Thơ, thư, trích dẫn|Thụt hai bên, giữ nghiêng nếu gốc nghiêng|`.q`|
 
@@ -88,7 +88,11 @@ dịch, người biên tập, lời người dịch và lời tác giả là ghi
 
 ## Dấu câu
 
-Chuẩn là “ ”, ‘ ’, … và một khoảng trắng giữa các từ. Không tự áp dụng; gom vào câu
-hỏi cuối với số chỗ và vài ví dụ. Khoảng trắng cũng là chữ: không gộp, không xóa, không
-đổi `&nbsp;` khi chưa được duyệt. Khi dựng lại trang đừng dùng `split()` hay `strip()`
-trên chữ của truyện.
+Chuẩn là “ ”, ‘ ’, … và một khoảng trắng giữa các từ.
+
+- **Sách web, fan dịch:** tự áp dụng bằng `dau_cau.py`, ghi số chỗ. Nó không thêm dấu
+  ngoặc bị thiếu mà liệt kê để hỏi.
+- **Bản phát hành chính thức:** không áp dụng, gom vào câu hỏi cuối với số chỗ và vài ví dụ.
+
+Ngoài công cụ đó, khoảng trắng cũng là chữ: không gộp, không xóa, không đổi `&nbsp;`. Khi
+dựng lại trang đừng dùng `split()` hay `strip()` trên chữ của truyện.

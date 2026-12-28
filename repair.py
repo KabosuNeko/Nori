@@ -356,7 +356,7 @@ class _Flow(_Outline):
 class _Book:
     """Whole-book prose without whitespace, with the gap before every character kept apart."""
 
-    def __init__(self, path):
+    def __init__(self, path, ignore_punctuation=False):
         book = te.read_epub(path)
         missing = [n for n in book["spine"] if n not in book["entries"]]
         if missing:
@@ -371,7 +371,10 @@ class _Book:
             flow.feed(_markup(book["entries"][name]))
             flow.close()
             self.starts.append(length)
-            for space, word in re.findall(r"(\s*)(\S+)", _BREAK + "".join(flow.text)):
+            prose = "".join(flow.text)
+            if ignore_punctuation:
+                prose = re.sub(r"\.{2,}[.…]*|…[.…]*", "…", re.sub("[“”]", '"', re.sub("[‘’]", "'", prose)))
+            for space, word in re.findall(r"(\s*)(\S+)", _BREAK + prose):
                 chars.append(word)
                 gaps.append((_BREAK if _BREAK in space else "\xa0" if "\xa0" in space else " " if space else "-") + "-" * (len(word) - 1))
                 length += len(word)
@@ -403,14 +406,15 @@ def _sentences(chars: str) -> tuple:
     return parts, starts
 
 
-def compare_epubs(before: str, after: str) -> dict:
+def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> dict:
     """Differences in prose, word spacing and images; {} when the books match.
 
     Splitting or joining blocks and pages is layout and passes. Losing a gap
     between words, gaining one inside a block, or changing a visible no-break
-    space is a text change.
+    space is a text change. ignore_punctuation accepts other quote and ellipsis
+    styles and any spacing that does not glue or split a word.
     """
-    a, b = _Book(before), _Book(after)
+    a, b = _Book(before, ignore_punctuation), _Book(after, ignore_punctuation)
     found = collections.defaultdict(list)
     (a_parts, a_starts), (b_parts, b_starts) = _sentences(a.chars), _sentences(b.chars)
     for op, i, i2, j, j2 in difflib.SequenceMatcher(None, a_parts, b_parts).get_opcodes():
@@ -426,6 +430,9 @@ def compare_epubs(before: str, after: str) -> dict:
                                 f"\n        sau:   {b.excerpt(j - 20, j2 + 20)}")
             continue
         for k, (old, new) in enumerate(zip(a.gaps[i:i2], b.gaps[j:j2])):
+            if ignore_punctuation and not ((old == "-") != (new == "-") and k and b.chars[j + k].isalnum()
+                                           and b.chars[j + k - 1].isalnum()):
+                continue
             if old != new and new != _BREAK and (old != _BREAK or new == "-"):
                 found["khoảng trắng giữa chữ bị đổi"].append(
                     f"{a.page(i + k)} -> {b.page(j + k)}\n        trước: {a.excerpt(i + k - 20, i + k + 20)}"
@@ -492,6 +499,8 @@ def main(argv=None) -> int:
                         help="so chữ và ảnh của hai bản; mã lỗi 1 nếu lệch")
     parser.add_argument("--apply", action="store_true", help="ghi bản đã sửa ra --out")
     parser.add_argument("--out", help="file mới; không được trùng file gốc hoặc đã tồn tại")
+    parser.add_argument("--ignore-punctuation", action="store_true",
+                        help="với --compare: bỏ qua kiểu ngoặc, dấu lửng và khoảng trắng quanh dấu câu")
     args = parser.parse_args(argv)
     if bool(args.epub) == bool(args.compare) or (args.compare and (args.apply or args.out)):
         parser.error("dùng một file EPUB, hoặc --compare với đúng hai file")
@@ -499,7 +508,7 @@ def main(argv=None) -> int:
         parser.error("--apply và --out phải đi cùng nhau")
     try:
         if args.compare:
-            found = compare_epubs(*args.compare)
+            found = compare_epubs(*args.compare, args.ignore_punctuation)
             print_comparison(found)
             return 1 if found else 0
         if args.out and os.path.lexists(args.out):

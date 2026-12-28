@@ -660,4 +660,5 @@ báo lỗi và không ghi file. Công cụ không tự chạy EPUBCheck.
 `--compare` bỏ qua khác biệt về bố cục: tách hoặc gộp đoạn, trang, đổi tên file,
 danh sách trong `<nav>`. Nó báo chữ mất, thêm, đổi, dính hoặc tách chữ, mất khoảng trắng cứng
 (nbsp), và ảnh
-mất, đổi, thêm hoặc không còn hiện trên trang.
+mất, đổi, thêm hoặc không còn hiện trên trang. `--ignore-punctuation` bỏ qua kiểu
+ngoặc, dấu lửng và khoảng trắng, dùng khi đã chuẩn hóa dấu câu.

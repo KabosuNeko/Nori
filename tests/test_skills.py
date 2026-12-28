@@ -1,4 +1,6 @@
 """The skills stay loadable by both agents and their helper keeps cache names stable."""
+import collections
+import importlib.util
 import os
 import re
 import subprocess
@@ -61,6 +63,46 @@ class TestSkills(unittest.TestCase):
             self.assertIn("ngắt cảnh chưa có class br: 1", run.stdout)
             self.assertIn("đoạn trống: 1", run.stdout)
             self.assertIn("tiêu đề không có trong mục lục: Chapter One khác", run.stdout)
+
+    def test_punctuation_script(self):
+        spec = importlib.util.spec_from_file_location("dau_cau", SKILLS / "format-epub" / "dau_cau.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        cases = {
+            '"Ừ ... đi , nhé." Rồi thôi.': "“Ừ… đi, nhé.” Rồi thôi.",
+            'Anh nói:"Ừ."Rồi\xa0 thôi. ': "Anh nói: “Ừ.” Rồi thôi.",
+            '"Đi đi. " cậu nói': "“Đi đi.” cậu nói",
+            'cô viết.” Vì vậy, đi thôi.”': "cô viết. “Vì vậy, đi thôi.”",
+            'cô nói ”Đi”, rồi về.': "cô nói “Đi”, rồi về.",
+            "để tâm.Thậm chí": "để tâm. Thậm chí",
+            "vui :3, hết rồi :v": "vui :3, hết rồi :v",
+            "xem www.abc.com lúc 7:30, giá 3.5": "xem www.abc.com lúc 7:30, giá 3.5",
+            "“Thế nào là “tài năng”?”": "“Thế nào là “tài năng”?”",
+            "McCartney's": "McCartney’s",
+            '"Tớ nói "xin lỗi" rồi," cô kể.': "“Tớ nói “xin lỗi” rồi,” cô kể.",
+            '"Hay hơn?""Tôi chịu."': "“Hay hơn?” “Tôi chịu.”",
+        }
+        for before, after in cases.items():
+            with self.subTest(before):
+                soup = tool.BeautifulSoup(f"<p>{before}</p>", "html.parser")
+                self.assertTrue(tool.fix_block(soup.p, collections.Counter()))
+                self.assertEqual(soup.p.get_text(), after)
+                counts = collections.Counter()
+                tool.fix_block(soup.p, counts)
+                self.assertEqual(counts, {})
+        soup = tool.BeautifulSoup('<p><b>áo:</b>là "<i>áo</i> "</p>', "html.parser")
+        tool.fix_block(soup.p, collections.Counter())
+        self.assertEqual(str(soup.p), "<p><b>áo:</b> là “<i>áo</i>”</p>")
+        # A quote mark the translator lost is reported, never invented.
+        soup = tool.BeautifulSoup("<p>Đi thôi.”</p>", "html.parser")
+        self.assertFalse(tool.fix_block(soup.p, collections.Counter()))
+        self.assertEqual(soup.p.get_text(), "Đi thôi.”")
+        # A narration glued to a closing mark reads as an opening one: ask, do not guess.
+        soup = tool.BeautifulSoup('<p>"Lạnh lùng, "Cậu cười.</p>', "html.parser")
+        self.assertFalse(tool.fix_block(soup.p, collections.Counter()))
+        soup = tool.BeautifulSoup('<p>"Đi", cô nói. "Về đi</p>', "html.parser")
+        self.assertFalse(tool.fix_block(soup.p, collections.Counter()))
+        self.assertEqual(soup.p.get_text(), "“Đi”, cô nói. “Về đi")
 
 
 if __name__ == "__main__":

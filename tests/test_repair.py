@@ -391,6 +391,21 @@ class TestCompare(RepairCase):
                 code, text = self.compare({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
                 self.assertEqual(code, expected, text)
 
+    def test_ignore_punctuation_hides_style_but_not_words(self):
+        before = 'Anh nói:"Ừ ... đi , nhé\xa0 em." Rồi thôi.'
+        make_epub(self.src, {"a.xhtml": page("<p>đó. ... Đó</p>")})
+        make_epub(self.out, {"a.xhtml": page("<p>đó. … Đó</p>")})
+        self.assertEqual(repair.compare_epubs(self.src, self.out, True), {})
+        make_epub(self.src, {"a.xhtml": page(f"<p>{before}</p>")})
+        for after, expected in (("Anh nói: “Ừ… đi, nhé em.” Rồi thôi.", 0), ("Anh nói: “Ừ… đi, nhé.” Rồi thôi.", 1),
+                                ("Anh nói: “Ừ… đi, nhéem.” Rồi thôi.", 1), ("Anh nói: “Ừ… đi nhé em.” Rồi thôi.", 1)):
+            with self.subTest(after):
+                make_epub(self.out, {"a.xhtml": page(f"<p>{after}</p>")})
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = repair.main(["--compare", self.src, self.out, "--ignore-punctuation"])
+                self.assertEqual(code, expected, buf.getvalue())
+
     def test_reordered_spine_does_not_match(self):
         docs = {"a.xhtml": page("<p>Một.</p>"), "b.xhtml": page("<p>Hai.</p>")}
         self.assertEqual(self.compare(docs, docs, after_kw={"spine": ["b.xhtml", "a.xhtml"]})[0], 1)
