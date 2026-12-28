@@ -703,7 +703,7 @@ def _doc_args(**over):
                 openrouter_delay=0.0, deepseek_delay=0.0, cache_dir="", no_cache=True,
                 chunk_size=16000, chunk_words=2500, hint_once_per_chunk=False,
                 qa_chapter=False, qa_fix=True, qa_model=None, batch=True,
-                batch_poll=1, batch_timeout=10, anchors=None, polish=False)
+                )
     base.update(over)
     return types.SimpleNamespace(**base)
 
@@ -1692,39 +1692,6 @@ class TestPromptCacheSplit(unittest.TestCase):
         self.assertNotIn("Hero =>", ctx1)
         self.assertNotIn("Hero => Anh hùng", calls[0][0])
 
-    def test_anchors_injected_only_when_present(self):
-        body = ("<html><body><p>Hero arrives now today here.</p>"
-                "<p>Villain waits silently alone now.</p></body></html>")
-        calls = []
-        old = te.translate
-        te.translate = _echo_translate([])
-        # spy on the JSON payload while keeping the echo behavior
-        echo = te.translate
-
-        def spy(model, system, user, temperature, max_tokens, timeout,
-                json_mode=False, provider="openrouter",
-                openrouter_delay=0.0, deepseek_delay=0.0):
-            calls.append(json.loads(user))
-            return echo(model, system, user, temperature, max_tokens, timeout,
-                        json_mode=json_mode, provider=provider,
-                        openrouter_delay=openrouter_delay, deepseek_delay=deepseek_delay)
-
-        te.translate = spy
-        anchors = ("Hero arrives now\tAnh hùng đến ngay\n"
-                   "Villain waits silently\tKẻ ác đợi lặng lẽ\tpreferred")
-        try:
-            te.translate_document(
-                {"entries": {"c.xhtml": body.encode()}}, "c.xhtml",
-                _doc_args(no_cache=True, chunk_words=5), "", "", "",
-                anchors_text=anchors)
-        finally:
-            te.translate = old
-        self.assertEqual(len(calls), 2)
-        self.assertIn("Hero arrives now => Anh hùng đến ngay", calls[0]["ctx"])
-        self.assertNotIn("Villain waits silently =>", calls[0]["ctx"])
-        self.assertIn("Villain waits silently => Kẻ ác đợi lặng lẽ", calls[1]["ctx"])
-        self.assertNotIn("Hero arrives now =>", calls[1]["ctx"])
-
     def test_scene_breaks_split_chunks(self):
         soup = BeautifulSoup(
             "<p>" + "word " * 20 + "</p><hr/><p>" + "other " * 20 + "</p>",
@@ -1795,24 +1762,13 @@ class TestLintAndAudit(unittest.TestCase):
                             "en", "vi")
         self.assertFalse(any(x["type"] == "LEAK" for x in f))
 
-    def test_lint_glossary_anchor_aiism_and_peer_ratio(self):
+    def test_lint_glossary_aiism_and_peer_ratio(self):
         src = "<p>The Hero meets the Villain.</p>"
         dst = "<p>Người hùng gặp Kẻ xấu.</p>"
         glossary = "Hero\tAnh hùng\nVillain\tKẻ xấu|Tên xấu\tforbidden"
         f = te.lint_chapter(src, dst, "en", "vi", glossary_text=glossary)
         high_gloss = [x for x in f if x["type"] == "GLOSSARY" and x["severity"] == "HIGH"]
         self.assertEqual(len(high_gloss), 2)
-
-        src = "<p>Promise me now. See you soon.</p>"
-        dst = "<p>Hứa với tôi ngay.</p>"
-        anchors = "Promise me now\tHứa với tôi ngay\nSee you soon\tHẹn gặp lại"
-        statuses = {a["source"]: te.anchor_status(
-            a, "Promise me now. See you soon.", "Hứa với tôi ngay.")
-            for a in te.parse_anchors(anchors)}
-        self.assertEqual(statuses["Promise me now"], "confirmed")
-        self.assertEqual(statuses["See you soon"], "missing")
-        f = te.lint_chapter(src, dst, "en", "vi", anchors_text=anchors)
-        self.assertTrue(any(x["type"] == "ANCHOR" and x["severity"] == "HIGH" for x in f))
 
         f = te.lint_chapter("<p>He spoke to her.</p>", "<p>Anh ấy nói một cách nhẹ nhàng.</p>",
                             "en", "vi")
@@ -1932,9 +1888,8 @@ class TestLintFurigana(unittest.TestCase):
     def test_readings_do_not_split_source_terms(self):
         src = "<p><ruby>約束<rt>やくそく</rt></ruby>を守る。</p>"
         kinds = [f["type"] for f in te.lint_chapter(
-            src, "<p>Giữ kín.</p>", "ja", "vi", glossary_text="約束を守る\tgiữ lời hứa",
-            anchors_text="約束を守る\tgiữ lời hứa")]
-        self.assertEqual(kinds, ["GLOSSARY", "ANCHOR"])
+            src, "<p>Giữ kín.</p>", "ja", "vi", glossary_text="約束を守る\tgiữ lời hứa")]
+        self.assertEqual(kinds, ["GLOSSARY"])
 
     def test_per_kanji_ruby_name_still_gets_its_glossary_entry(self):
         html = "<p><ruby>佐<rt>さ</rt></ruby><ruby>藤<rt>とう</rt></ruby>は来た。</p>"
@@ -1990,14 +1945,6 @@ class TestRobustness(unittest.TestCase):
                 te.write_epub(bad, out, {})
             self.assertFalse(os.path.exists(out))
             self.assertFalse(any(n.startswith(".tmp-epub-") for n in os.listdir(tmp)))
-
-    def test_anchors_sidecar_resolution(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            open(os.path.join(tmp, "anchors.txt"), "w", encoding="utf-8").write("a\tb\n")
-            epub = os.path.join(tmp, "Book.epub")
-            self.assertEqual(os.path.basename(te.resolve_sidecar("anchors", epub, None)),
-                             "anchors.txt")
-
 
 class TestProviderChoice(unittest.TestCase):
     def _main(self, *argv):

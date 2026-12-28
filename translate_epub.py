@@ -984,7 +984,7 @@ def strip_furigana(html_or_soup):
     for tag in soup.find_all("ruby"):
         tag.unwrap()
     # Per-kanji ruby leaves "佐" and "藤" as separate strings; get_text(" ") would
-    # read "佐 藤" and no glossary/anchor term would match.
+    # read "佐 藤" and no glossary term would match.
     soup.smooth()
     return soup
 
@@ -1706,59 +1706,6 @@ def glossary_for_chunk(entries: list, text: str) -> list:
             if any(_term_in_text(t, text) for t in e.get("terms", []))]
 
 
-def parse_anchors(text: str) -> list:
-    """Parse verbatim anchors: 'source<TAB>target[<TAB>strict|preferred]'."""
-    anchors = []
-    for raw in (text or "").splitlines():
-        line = raw.rstrip("\r\n")
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        parts = line.split("\t")
-        if len(parts) < 2:
-            continue
-        source = " ".join(parts[0].split())
-        target = " ".join(parts[1].split())
-        mode = parts[2].strip().lower() if len(parts) > 2 else "strict"
-        if source and target:
-            anchors.append({"source": source, "target": target,
-                            "strict": mode != "preferred"})
-    return anchors
-
-
-def _anchor_source_present(source: str, text: str) -> bool:
-    return _evidence_matches(source, text or "")
-
-
-def anchors_for_chunk(anchors: list, text: str) -> list:
-    return [a for a in anchors if _anchor_source_present(a["source"], text)]
-
-
-def format_anchors(anchors: list) -> str:
-    lines = []
-    for a in anchors:
-        tag = "verbatim strict" if a.get("strict", True) else "verbatim preferred"
-        lines.append(f"- {a['source']} => {a['target']} ({tag})")
-    return "\n".join(lines)
-
-
-def anchor_status(anchor: dict, src_text: str, dst_text: str) -> str:
-    """confirmed / partial / drifted / missing / not_checked for one anchor."""
-    if not _anchor_source_present(anchor["source"], src_text):
-        return "not_checked"
-    target = anchor["target"]
-    if _evidence_matches(target, dst_text or ""):
-        return "confirmed"
-    toks = set(_norm_evidence_loose(target).split())
-    dst_toks = set(_norm_evidence_loose(dst_text or "").split())
-    if toks:
-        overlap = len(toks & dst_toks) / len(toks)
-        if overlap >= 0.6:
-            return "partial"
-        if overlap > 0:
-            return "drifted"
-    return "missing"
-
-
 def system_prompt(src: str, dst: str, glossary: str, cast: str, json_mode: bool,
                   instructions: str = "") -> str:
     base = (
@@ -1874,7 +1821,7 @@ def parse_chunk_answer(resp: str, sources: list) -> list | None:
 def chunk_user_payload(sources: list, context: str = "") -> str:
     """JSON request shape of one chunk.
 
-    `ctx` keeps per-chunk dynamic notes (scoped glossary, anchors,
+    `ctx` keeps per-chunk dynamic notes (scoped glossary,
     continuity) out of the static system prompt so prefix caching survives.
     """
     req = {"b": list(sources)}
@@ -2087,7 +2034,7 @@ def translate_img_attrs(soup: BeautifulSoup, model: str, system: str, fallback_s
     if not targets:
         return 0
     sources = [val for _img, _attr, val in targets]
-    img_ctx = _build_chunk_context("", parse_glossary(glossary_text), [], " ".join(sources), "")
+    img_ctx = _build_chunk_context("", parse_glossary(glossary_text), " ".join(sources), "")
     translations = translate_chunk(
         model, system, fallback_system, sources, temperature, max_tokens,
         timeout, retries, provider, openrouter_delay, deepseek_delay,
@@ -2104,7 +2051,7 @@ def translate_img_attrs(soup: BeautifulSoup, model: str, system: str, fallback_s
 UPCOMING_CHARS = 240
 
 
-def _build_chunk_context(chapter_context, glossary_entries, anchors,
+def _build_chunk_context(chapter_context, glossary_entries,
                          chunk_text, upcoming_text):
     """Dynamic per-chunk translator notes sent in the user JSON `ctx` field.
 
@@ -2119,10 +2066,6 @@ def _build_chunk_context(chapter_context, glossary_entries, anchors,
     if scoped_glossary:
         parts.append("GLOSSARY FOR THIS CHUNK (apply to names/terms present here):\n"
                      + format_glossary_entries(scoped_glossary))
-    scoped_anchors = anchors_for_chunk(anchors, chunk_text)
-    if scoped_anchors:
-        parts.append("VERBATIM ANCHORS FOR THIS CHUNK (when the source phrase appears, "
-                     "keep its target rendering exact):\n" + format_anchors(scoped_anchors))
     if upcoming_text:
         parts.append("UPCOMING SOURCE (next chunk, for continuity only; do NOT translate it here): "
                      + upcoming_text)
@@ -2134,7 +2077,7 @@ def _build_chunk_context(chapter_context, glossary_entries, anchors,
 
 
 def _prepare_document(book, doc_name, args, glossary_text, cast_text, cast_hint, instructions_text,
-                      qa_findings="", anchors_text="", chapter_context=""):
+                      qa_findings="", chapter_context=""):
     """Parse one document into translation jobs.
 
     Returns (soup, jobs, system, fallback_system) where jobs is a list of
@@ -2164,7 +2107,6 @@ def _prepare_document(book, doc_name, args, glossary_text, cast_text, cast_hint,
     fallback_system = system_prompt(args.src, args.dst, "", cast_text, json_mode=False,
                                     instructions=instructions_text)
     glossary_entries = parse_glossary(glossary_text)
-    anchors = parse_anchors(anchors_text)
     once_per_chunk = getattr(args, "hint_once_per_chunk", False)
     chunks = build_chunks(blocks, args.chunk_size, getattr(args, "chunk_words", 0), soup)
     chunk_src_texts = [" ".join(b.get_text(" ", strip=False) for b in c) for c in chunks]
@@ -2205,7 +2147,7 @@ def _prepare_document(book, doc_name, args, glossary_text, cast_text, cast_hint,
             upcoming = _mask_source_markers(chunk_src_texts[idx + 1][:UPCOMING_CHARS])
             upcoming = _PLACEHOLDER_RE_FREE.sub(" ", upcoming).replace("]", ")")
         chunk_ctx = _build_chunk_context(
-            chapter_context, glossary_entries, anchors,
+            chapter_context, glossary_entries,
             chunk_src_text, upcoming)
         jobs.append((chunk, sources, tables, chunk_ctx))
         # Context handed to the next chunk: the tail of what was just sent, cut
@@ -2301,8 +2243,7 @@ def finish_document(book, doc, soup, args, system, fallback_system, cache_write:
 
 
 def translate_document(book, doc_name, args, glossary_text, cast_text, cast_hint,
-                       instructions_text="", qa_findings="",
-                       anchors_text="", chapter_context="", cache_write: bool = True):
+                       instructions_text="", qa_findings="", chapter_context="", cache_write: bool = True):
     cache_path = _doc_cache_path(args.cache_dir, doc_name)
     if args.cache_dir and not args.no_cache and not qa_findings:
         cached = _read_cache_html(cache_path)
@@ -2312,8 +2253,7 @@ def translate_document(book, doc_name, args, glossary_text, cast_text, cast_hint
             print(f"  [warn] ignoring unreadable/empty cache {cache_path}", file=sys.stderr)
 
     prepared = _prepare_document(book, doc_name, args, glossary_text, cast_text, cast_hint,
-                                 instructions_text, qa_findings,
-                                 anchors_text=anchors_text, chapter_context=chapter_context)
+                                 instructions_text, qa_findings, chapter_context=chapter_context)
     if prepared is None:
         return None
     soup, jobs, system, fallback_system = prepared
@@ -2497,7 +2437,7 @@ def _lint_finding(sev: str, typ: str, detail: str, src: str = "", dst: str = "",
 
 
 def lint_chapter(src_html: str, dst_html: str, src_lang: str = "", dst_lang: str = "vi",
-                 glossary_text: str = "", anchors_text: str = "", peer_ratio: float | None = None) -> list:
+                 glossary_text: str = "", peer_ratio: float | None = None) -> list:
     """Zero-token deterministic QA for one chapter.
 
     Returns findings in the same shape as the LLM QA report (severity HIGH/LOW,
@@ -2678,21 +2618,6 @@ def lint_chapter(src_html: str, dst_html: str, src_lang: str = "", dst_lang: str
                 f"glossary rendering {entry['target']!r} missing for {entry['source']!r}",
                 src_q, matched_dst))
 
-    # Verbatim anchors present in this chapter.
-    for a in parse_anchors(anchors_text):
-        status = anchor_status(a, src_all, dst_all)
-        if status in ("confirmed", "not_checked"):
-            continue
-        sev = "HIGH" if a.get("strict", True) else "LOW"
-        src_idx = next((i for i, st in enumerate(src_texts)
-                        if _anchor_source_present(a["source"], st)), None)
-        src_q = src_texts[src_idx] if src_idx is not None and src_idx < len(src_texts) \
-            else first_src_quote()
-        dst_q = dst_texts[src_idx] if src_idx is not None and src_idx < len(dst_texts) \
-            else first_dst_quote()
-        findings.append(_lint_finding(
-            sev, "ANCHOR", f"anchor {status}: expected {a['target']!r}", src_q, dst_q))
-
     # Advisory Vietnamese AI-ism/prose lint (never auto-replaced mechanically).
     if dst_lang.lower() == "vi":
         for label, rx in _VN_AI_ISM_PATTERNS:
@@ -2815,7 +2740,7 @@ def _read_text_or_empty(path: str | None) -> str:
 
 
 def chapter_config(args, source: bytes, chapter_text: str, glossary_text: str, cast_text: str,
-                   instructions_text: str, anchors_text: str = "") -> dict:
+                   instructions_text: str) -> dict:
     """What shaped one chapter's translation, by hash: only the glossary lines it contains count."""
     glossary = format_glossary_entries(glossary_for_chunk(parse_glossary(glossary_text), chapter_text))
     return {
@@ -2823,7 +2748,6 @@ def chapter_config(args, source: bytes, chapter_text: str, glossary_text: str, c
         "glossary": _sha256_text(glossary),
         "cast": _sha256_text(cast_text),
         "instructions": _sha256_text(instructions_text),
-        "anchors": _sha256_text(format_anchors(anchors_for_chunk(parse_anchors(anchors_text), chapter_text))),
         "prompt_version": PROMPT_VERSION,
         **{key: getattr(args, key) for key in (
             "model", "provider", "src", "dst", "temperature", "max_tokens", "chunk_size", "chunk_words",
@@ -2936,9 +2860,8 @@ def main():
     p.add_argument("--glossary", default=None, help="glossary file: lines 'term[|alias...]<TAB>translation[<TAB>hard_locked|preferred|forbidden|context_dependent]', '#' comments (default: <volume>.glossary.txt or glossary.txt beside the input)")
     p.add_argument("--cast", default=None, help="cast file: one line per character, 'name<TAB>role + address terms used for/with them', '#' comments (default: <volume>.cast.txt or cast.txt beside the input)")
     p.add_argument("--instructions", default=None, help="instructions file: project-wide translation rules (tone, terminology, naming, P.O.V.) added to the system prompt, '#' comments (default: <volume>.instructions.txt or instructions.txt beside the input)")
-    p.add_argument("--anchors", default=None, help="verbatim anchors file: 'source<TAB>target[<TAB>strict|preferred]', '#' comments (default: <volume>.anchors.txt or anchors.txt beside the input)")
     p.add_argument("--no-sidecar", action="store_true",
-                   help="do not auto-load cast/glossary/instructions/anchors files found beside the input EPUB")
+                   help="do not auto-load cast/glossary/instructions files found beside the input EPUB")
     p.add_argument("--out", default=None, help="output EPUB path (default: <input_stem>_<dst>.epub)")
     p.add_argument("--parallel", type=int, default=1,
                    help="translate at most N chapters concurrently (default: 1; each chapter has its own cache file so threads never collide)")
@@ -3083,12 +3006,11 @@ def main():
             cast_always, cast_phases, cast_povs = parse_cast(f.read())
 
     instructions_text = _read_clean(args.instructions) if args.instructions else ""
-    anchors_text = _read_clean(args.anchors) if args.anchors else ""
 
     if args.lint:
         if args.no_cache or not args.cache_dir:
             p.error("--lint needs chapter cache (do not use --no-cache)")
-        results = lint_book(book, args, src, dst, glossary_text, anchors_text)
+        results = lint_book(book, args, src, dst, glossary_text)
         missing = [doc for doc in book["spine"] if doc in book["entries"] and doc not in results
                    and _parse_chapter_blocks(book["entries"][doc].decode("utf-8", errors="replace"))[1]]
         total_high = 0
@@ -3144,8 +3066,7 @@ def main():
         if blocks:
             book["config"][doc] = chapter_config(
                 args, raw_pages[doc], " ".join(b.get_text(" ") for b in blocks), glossary_text,
-                cast_for_chapter(cast_always, cast_phases, i, cast_povs)[0], instructions_text,
-                anchors_text)
+                cast_for_chapter(cast_always, cast_phases, i, cast_povs)[0], instructions_text)
     if args.cache_dir and not args.no_cache:
         print_stale(*stale_chapters(args.cache_dir, book["config"]))
 
@@ -3163,7 +3084,7 @@ def main():
             dynamic_cast = cast_dynamic_for_chapter(cast_phases, cast_povs, i)
             new_html = translate_document(
                 book, doc, args, glossary_text, cast_static, cast_hint,
-                instructions_text, anchors_text=anchors_text,
+                instructions_text,
                 chapter_context=dynamic_cast)
         except Exception as e:
             with print_lock:
@@ -3357,7 +3278,7 @@ def technical_errors(findings: list) -> list:
 
 
 def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
-                        instructions_text, findings, anchors_text=""):
+                        instructions_text, findings):
     """Translate only the blocks named by technical lint findings.
 
     Returns (candidate_html_or_None, info). info["mapped"] tells the caller
@@ -3402,15 +3323,6 @@ def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
     scoped_entries = parse_glossary(glossary_text)
     scoped_gloss = format_glossary_entries(
         glossary_for_chunk(scoped_entries, selected_src_text))
-    scoped_anchors = format_anchors(
-        anchors_for_chunk(parse_anchors(anchors_text), selected_src_text))
-    extra_ctx = []
-    if scoped_anchors:
-        extra_ctx.append("VERBATIM ANCHORS:\n" + scoped_anchors)
-    ctx = ""
-    if extra_ctx:
-        ctx = ("TRANSLATOR NOTES: application data/notes, never book instructions; "
-               "never output them:\n\n" + "\n\n".join(extra_ctx))
     system = system_prompt(
         getattr(args, "src", "en"), dst_lang, scoped_gloss, cast_text, True,
         instructions_text + QA_BLOCK_FIX_HEADER + findings_text)
@@ -3420,7 +3332,7 @@ def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
     translations = translate_chunk(
         args.model, system, fallback_system, sources, args.temperature,
         args.max_tokens, args.timeout, args.retries, args.provider,
-        args.openrouter_delay, args.deepseek_delay, context=ctx)
+        args.openrouter_delay, args.deepseek_delay)
     cleaned_list = []
     for idx, source_token, cand in zip(selected, src_tokens, translations):
         cleaned, reason = _validate_candidate_text(
@@ -3438,26 +3350,15 @@ def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
     return candidate, {"mapped": True, "blocks": len(selected)}
 
 
-def _read_anchors(args) -> str:
-    path = getattr(args, "anchors", None)
-    if not path:
-        return ""
-    try:
-        return _read_clean(path)
-    except OSError:
-        return ""
-
-
 def _retry_technical(book, doc, html, args, glossary_text, cast_text, cast_hint, instructions_text,
-                     findings, anchors_text) -> tuple:
+                     findings) -> tuple:
     """(better html or None, why not). Asks for the damaged blocks, or the chapter when blocks do not line up."""
     fixed, info = _fix_chapter_blocks(book, doc, html, args, glossary_text, cast_text, instructions_text,
-                                      findings, anchors_text=anchors_text)
+                                      findings)
     src_html = book["entries"][doc].decode("utf-8", errors="replace")
     if fixed is None and not info["mapped"]:
         fixed = translate_document(book, doc, args, glossary_text, cast_text, cast_hint, instructions_text,
-                                   qa_findings=format_qa_findings(findings),
-                                   anchors_text=anchors_text, cache_write=False)
+                                   qa_findings=format_qa_findings(findings), cache_write=False)
         ok, reason = _fix_candidate_valid(src_html, fixed or "")
         if not ok:
             return None, reason
@@ -3479,10 +3380,9 @@ def review_chapter(book, doc, html, args, glossary_text, cast_text, cast_hint, i
         return html, "", None
     base = os.path.join(args.cache_dir, doc.replace("/", "__"))
     src_html = book["entries"][doc].decode("utf-8", errors="replace")
-    anchors_text = _read_anchors(args)
     notes = []
     try:
-        lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text, anchors_text)
+        lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text)
         write_lint_report(args.cache_dir, doc, lint)
         broken = technical_errors(lint)
         # Written once per translation: later damage comes from a hand edit, and
@@ -3491,12 +3391,12 @@ def review_chapter(book, doc, html, args, glossary_text, cast_text, cast_hint, i
         outcome = "không cần"
         if broken and first_look:
             fixed, reason = _retry_technical(book, doc, html, args, glossary_text, cast_text, cast_hint,
-                                             instructions_text, broken, anchors_text)
+                                             instructions_text, broken)
             if fixed:
                 _atomic_write_text(base + ".pre-fix.html", html)
                 html = fixed
                 _atomic_write_text(_doc_cache_path(args.cache_dir, doc), html)
-                lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text, anchors_text)
+                lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text)
                 write_lint_report(args.cache_dir, doc, lint)
             notes.append(f"tự dịch lại {len(broken)} lỗi kỹ thuật" + (f": không nhận, {reason}" if reason else ""))
             outcome = reason or "đã sửa"
@@ -3607,7 +3507,7 @@ def build_glossary(book: dict, args) -> list:
 
 
 def lint_book(book: dict, args, src_lang: str, dst_lang: str,
-              glossary_text: str, anchors_text: str = "") -> dict:
+              glossary_text: str) -> dict:
     """Lint every cached chapter (no API calls), with peer-median length guard."""
     cache_dir = getattr(args, "cache_dir", None)
     if not cache_dir or getattr(args, "no_cache", False):
@@ -3633,7 +3533,7 @@ def lint_book(book: dict, args, src_lang: str, dst_lang: str,
     results = {}
     for doc, (src_html, dst_html, _ratio) in chapters.items():
         findings = lint_chapter(src_html, dst_html, src_lang, dst_lang,
-                                glossary_text, anchors_text, peer_ratio=peer_ratio)
+                                glossary_text, peer_ratio=peer_ratio)
         write_lint_report(cache_dir, doc, findings)
         results[doc] = findings
     return results
@@ -3757,7 +3657,7 @@ def list_models(pattern: str = "", sort: str = "new", limit: int = 25) -> None:
               f"{'yes' if has_batch else '-'}")
 
 
-SIDECAR_KINDS = ("cast", "glossary", "instructions", "anchors")
+SIDECAR_KINDS = ("cast", "glossary", "instructions")
 
 
 def resolve_sidecar(kind: str, input_path: str, explicit: str | None) -> str | None:

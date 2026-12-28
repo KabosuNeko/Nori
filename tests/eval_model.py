@@ -85,7 +85,7 @@ def main():
             entries = te.parse_glossary(glossary)
             sources = [te._protect_source_markers(te.protect_inline(b, table := {})[0], table)
                        for b in blocks]
-            context = te._build_chunk_context("", entries, [], " ".join(blocks), "")
+            context = te._build_chunk_context("", entries, " ".join(blocks), "")
             answer = te.translate(model, te.system_prompt(src, "vi", "", "", json_mode=True),
                                   te.chunk_user_payload(sources, context),
                                   temperature=0.38, max_tokens=12000, timeout=600,
