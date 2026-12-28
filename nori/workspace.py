@@ -114,9 +114,12 @@ def status(argv=None) -> int:
         return 1
     print(f"{job.book['title'] or folder.name}: nguồn {job.src}, {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ")
     steps = [original_step(folder)]
-    if job.src != "vi":
+    # Many Vietnamese books say "en", so the files decide before the language does.
+    translating = any((folder / name).exists() for name in (CACHE, "ban-dich.epub", "boi-canh.md", *SUPPORT))
+    formatting = (folder / "work").is_dir()
+    if translating or not formatting and job.src != "vi":
         steps += translation_steps(folder, job)
-    if job.src == "vi" or (folder / "work").is_dir():
+    if formatting or not translating and job.src == "vi":
         steps += format_steps(folder)
     todo = None
     for name, problem, following in steps:
@@ -168,7 +171,7 @@ def translation_steps(folder: Path, job: Job) -> list:
          f"{', '.join(edited)} sửa sau khi duyệt" if edited else "" if approved else "chưa có mốc approved",
          f"bước 5: hỏi lần một; được duyệt thì chạy: .venv/bin/python -m nori mark {folder} approved"),
         ("dịch cả cuốn", f"còn {len(missing)} chương: {brief(missing)}" if missing else "", "bước 6: chạy lại lệnh dịch"),
-        ("QA từng chương", f"chưa QA chương {brief(unreviewed)}" if unreviewed else "", "chạy lại lệnh dịch để QA bổ sung"),
+        ("QA từng chương", f"chưa QA chương {brief(unreviewed)}" if unreviewed else "" if cached else "chưa có chương nào", "chạy lại lệnh dịch để QA bổ sung"),
         (f"đối chiếu báo cáo ({count} QA HIGH, {lint} lint HIGH)", "" if checked > newest_report and not missing else
          "báo cáo mới hơn mốc reviewed" if checked else "chưa có mốc reviewed",
          f"bước 7; xong thì chạy: .venv/bin/python -m nori mark {folder} reviewed"),

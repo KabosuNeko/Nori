@@ -107,6 +107,12 @@ class TestStatus(FolderCase):
         os.utime(self.folder / "sau.epub", (later, later))
         self.assertIn("mở từng ảnh", self.next_step())
 
+    def test_a_format_folder_is_known_by_its_files_when_the_language_is_wrong(self):
+        with zipfile.ZipFile(self.folder / "goc.epub") as z:
+            z.extractall(self.folder / "work")
+        self.assertIn("nori pack", self.next_step())
+        self.assertNotIn("glossary", self.shown)
+
     def test_no_book_yet(self):
         code, _, err = self.run_command(workspace.status, self.dir / "khong-co")
         self.assertEqual(code, 1)
