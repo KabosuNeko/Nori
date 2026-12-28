@@ -67,6 +67,12 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 
 ## Gate
 
+Cài đủ extra trước: thiếu `pdf` thì ty báo lỗi import ở `pdf.py`.
+
+```bash
+uv sync --all-extras
+```
+
 ```bash
 uv run ruff check && uv run ruff format --check && uv run ty check
 ```
