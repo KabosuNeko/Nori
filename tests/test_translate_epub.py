@@ -814,7 +814,7 @@ def _doc_args(**over):
 def _echo_translate(sent):
     """Stub backend: echoes every item with a [VI] prefix and records them."""
     def fake(model, system, user, temperature, max_tokens, timeout, json_mode=False,
-             provider="openrouter", openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+             provider="openrouter", openrouter_delay=0.0, deepseek_delay=0.0):
         items = json.loads(user)["b"]
         sent.extend(items)
         return json.dumps({"t": ["[VI] " + s for s in items]})
@@ -1586,7 +1586,7 @@ class TestQaReview(unittest.TestCase):
                            json_mode=False, provider="openrouter",
                            openrouter_delay=0.0, **kwargs):
             calls.append((system, user, temperature, max_tokens))
-            self.assertEqual((provider, kwargs["opencode_delay"]), ("opencode-go", 2.0))
+            self.assertEqual((provider, kwargs["deepseek_delay"]), ("deepseek", 2.0))
             return "KHÔNG CÓ LỖI"
 
         old = te.translate
@@ -1594,7 +1594,7 @@ class TestQaReview(unittest.TestCase):
         try:
             report = te.qa_review_document("src text", "dst text", "gl", "cast",
                                            "ins", "m", 12000, 60,
-                                           "opencode-go", opencode_delay=2.0)
+                                           "deepseek", deepseek_delay=2.0)
             self.assertEqual(report, "KHÔNG CÓ LỖI")
             sys_p, user, temp, max_tokens = calls[0]
             self.assertIn("QA/QC", sys_p)
@@ -1761,7 +1761,7 @@ class TestAuditFixes(unittest.TestCase):
             calls.append(json_mode)
             if json_mode:
                 return "not json"
-            raise RuntimeError("OpenCode HTTP 403: free model")
+            raise RuntimeError("OpenRouter HTTP 403: free model")
 
         te.translate = http_4xx
         with mock.patch.object(te.time, "sleep"):
@@ -2188,7 +2188,7 @@ class TestMemory(unittest.TestCase):
 
             def fake(model, system, user, temperature, max_tokens, timeout,
                      json_mode=False, provider="openrouter",
-                     openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                     openrouter_delay=0.0, deepseek_delay=0.0):
                 calls.append(system)
                 src = user.split("SOURCE:\n", 1)[1].split("\n\nTRANSLATION:", 1)[0]
                 if "Alice" in src:
@@ -2253,7 +2253,7 @@ class TestMemory(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             prompts.append((system, user))
             items = json.loads(user)["b"]
             return json.dumps({"t": ["[VI] " + s for s in items]})
@@ -2289,7 +2289,7 @@ class TestMemory(unittest.TestCase):
 
                 def fake(model, system, user, temperature, max_tokens, timeout,
                          json_mode=False, provider="openrouter",
-                         openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                         openrouter_delay=0.0, deepseek_delay=0.0):
                     systems.append((system, user))
                     if "Build continuity notes" in system:
                         src = user.split("SOURCE:\n", 1)[1].split("\n\nTRANSLATION:", 1)[0]
@@ -2340,7 +2340,7 @@ class TestPromptCacheSplit(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             calls.append((system, json.loads(user)))
             items = json.loads(user)["b"]
             return json.dumps({"t": ["[VI] " + s for s in items]})
@@ -2370,7 +2370,7 @@ class TestPromptCacheSplit(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             calls.append((system, json.loads(user)))
             items = json.loads(user)["b"]
             return json.dumps({"t": ["[VI] " + s for s in items]})
@@ -2404,7 +2404,7 @@ class TestPromptCacheSplit(unittest.TestCase):
 
         def spy(model, system, user, temperature, max_tokens, timeout,
                 json_mode=False, provider="openrouter",
-                openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                openrouter_delay=0.0, deepseek_delay=0.0):
             calls.append(json.loads(user))
             return echo(model, system, user, temperature, max_tokens, timeout,
                         json_mode=json_mode, provider=provider,
@@ -2450,7 +2450,7 @@ class TestPromptCacheSplit(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             calls.append(json.loads(user))
             if len(calls) == 1:
                 return json.dumps({"t": ["Đây là bản dịch đoạn một."]})
@@ -2658,7 +2658,7 @@ class TestQaBlockFix(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             req = json.loads(user)
             seen.append(req)
             return json.dumps({"t": ["Đúng dòng hai."]})
@@ -2696,7 +2696,7 @@ class TestQaBlockFix(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             return json.dumps({"t": ["Nhìn mất ảnh rồi."]})
 
         old_tr, old_qa = te.translate, te.qa_review_document
@@ -2729,7 +2729,7 @@ class TestQaBlockFix(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             req = json.loads(user)
             seen.append(req)
             return json.dumps({"t": ["[VI] " + s for s in req["b"]]})
@@ -2813,7 +2813,7 @@ class TestMemoryEnhancements(unittest.TestCase):
 
             def fake(model, system, user, temperature, max_tokens, timeout,
                      json_mode=False, provider="openrouter",
-                     openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                     openrouter_delay=0.0, deepseek_delay=0.0):
                 calls.append(user)
                 quote = "Bob runs." if "Bob" in user else "unknown"
                 return json.dumps({"summary": "Tóm tắt", "notes": [
@@ -2843,7 +2843,7 @@ class TestPolishAndRobustness(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             calls.append(json.loads(user))
             return json.dumps({"t": [new]})
 
@@ -2875,7 +2875,7 @@ class TestPolishAndRobustness(unittest.TestCase):
 
         def fake(model, system, user, temperature, max_tokens, timeout,
                  json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0, opencode_delay=0.0):
+                 openrouter_delay=0.0, deepseek_delay=0.0):
             return json.dumps({"t": ["Xin chào, cô nói."]})
 
         old_tr = te.translate
@@ -2934,161 +2934,47 @@ class TestPolishAndRobustness(unittest.TestCase):
                              "anchors.txt")
 
 
-class TestOpenCodeProvider(unittest.TestCase):
-    def test_payload_and_headers(self):
-        pl = te._opencode_payload("deepseek-v4.1-flash", "sys", "usr", 0.38, 12000, True)
-        self.assertEqual(pl["model"], "deepseek-v4.1-flash")
-        self.assertEqual(pl["temperature"], 0.38)
-        self.assertEqual(pl["max_tokens"], 12000)
-        self.assertEqual(pl["response_format"], {"type": "json_object"})
-        self.assertEqual([m["role"] for m in pl["messages"]], ["system", "user"])
-        self.assertEqual(pl["reasoning_effort"], "none")
-        self.assertNotIn("provider", pl)
-        self.assertNotIn("reasoning", pl)
-        headers = te._opencode_headers("oc_sk_test")
-        self.assertEqual(headers["Authorization"], "Bearer oc_sk_test")
-        self.assertEqual(headers["User-Agent"], "novel-translator/1.0")
-        self.assertTrue(headers["x-opencode-session"])
-        self.assertEqual(te._opencode_payload("m", "s", "u", 0.1, 10, False).get("response_format"), None)
-        kimi = te._opencode_payload("kimi-k3", "s", "u", 0.1, 10, True)
-        self.assertNotIn("reasoning_effort", kimi)
-
-    def _fake_urlopen(self, captured):
-        class Resp:
-            def __init__(self, payload):
-                self._payload = payload
-            def __enter__(self):
-                return self
-            def __exit__(self, *a):
-                return False
-            def read(self):
-                return json.dumps(self._payload).encode()
-
-        def fake_urlopen(req, timeout=0):
-            captured.append((req.full_url, req, timeout))
-            return Resp({
-                "choices": [{"message": {"content": "Xin chào"}}],
-                "usage": {"prompt_tokens": 100, "completion_tokens": 20,
-                          "cost": 0.0042,
-                          "opencode": {"tokens": {"cache_read": 40}}},
-            })
-        return fake_urlopen
-
-    def test_routes_payg_and_go_to_different_urls_and_tracks_usage(self):
-        saved_keys, saved_idx = te.OPENCODE_KEYS[:], te._KEY_IDX["OPENCODE"]
-        saved_usage = dict(te.USAGE)
-        saved_open = te.urllib.request.urlopen
-        captured = []
-        te.OPENCODE_KEYS[:] = ["oc_sk_test"]
-        te._KEY_IDX["OPENCODE"] = 0
-        for k in te.USAGE:
-            te.USAGE[k] = 0 if k != "cost" else 0.0
-        te.urllib.request.urlopen = self._fake_urlopen(captured)
-        try:
-            out = te.translate("deepseek-v4.1-flash", "sys", "usr", 0.38, 100, 60,
-                               json_mode=True, provider="opencode")
-            self.assertEqual(out, "Xin chào")
-            out = te.translate("deepseek-v4.1-flash", "sys", "usr", 0.38, 100, 60,
-                               json_mode=True, provider="opencode-go")
-            self.assertEqual(out, "Xin chào")
-            usage = dict(te.USAGE)
-        finally:
-            te.urllib.request.urlopen = saved_open
-            te.OPENCODE_KEYS[:] = saved_keys
-            te._KEY_IDX["OPENCODE"] = saved_idx
-            te.USAGE.update(saved_usage)
-        self.assertEqual(len(captured), 2)
-        self.assertEqual(captured[0][0], te.OPENCODE_URL)
-        self.assertEqual(captured[1][0], te.OPENCODE_GO_URL)
-        for _url, req, _timeout in captured:
-            self.assertEqual(req.get_header("Authorization"), "Bearer oc_sk_test")
-            self.assertTrue(req.get_header("X-opencode-session"))
-        self.assertEqual(usage["requests"], 2)
-        self.assertEqual(usage["input"], 200)
-        self.assertEqual(usage["output"], 40)
-        self.assertEqual(usage["cached"], 80)
-        self.assertAlmostEqual(usage["cost"], 0.0084)
-
-    def test_free_model_403_explains_script_restriction(self):
-        saved_keys, saved_idx = te.OPENCODE_KEYS[:], te._KEY_IDX["OPENCODE"]
-        saved_open = te.urllib.request.urlopen
-        te.OPENCODE_KEYS[:] = ["oc_sk_test"]
-        te._KEY_IDX["OPENCODE"] = 0
-
-        def deny(req, timeout=0):
-            raise te.urllib.error.HTTPError(
-                req.full_url, 403, "Forbidden", {}, io.BytesIO(
-                    b'{"error":{"message":"free models are only available in OpenCode"}}'))
-
-        te.urllib.request.urlopen = deny
-        try:
-            with self.assertRaises(RuntimeError) as cm:
-                te.translate("deepseek-v4.1-flash-free", "s", "u", 0.2, 10, 5,
-                             provider="opencode")
-            self.assertIn("free-tier", str(cm.exception))
-            self.assertIn("deepseek-v4.1-flash", str(cm.exception))
-        finally:
-            te.urllib.request.urlopen = saved_open
-            te.OPENCODE_KEYS[:] = saved_keys
-            te._KEY_IDX["OPENCODE"] = saved_idx
-
-    def test_main_default_model_for_opencode_and_go(self):
-        import sys
-        old_argv, old_tr = sys.argv, te.translate
+class TestProviderChoice(unittest.TestCase):
+    def _main(self, *argv):
         seen = []
-        try:
-            def fake(model, system, user, temperature, max_tokens, timeout,
-                     json_mode=False, provider="openrouter",
-                     openrouter_delay=0.0, deepseek_delay=0.0, **kwargs):
-                seen.append((provider, model))
-                return "ok"
-            te.translate = fake
-            for provider in ("opencode", "opencode-go"):
-                sys.argv = ["translate_epub.py", "--provider", provider, "--text", "hi"]
-                with self.assertRaises(SystemExit) as cm:
-                    te.main()
-                self.assertEqual(cm.exception.code, 0)
-        finally:
-            sys.argv = old_argv
-            te.translate = old_tr
-        self.assertEqual(seen, [("opencode", te.DEFAULT_OPENCODE_MODEL),
-                                ("opencode-go", te.DEFAULT_OPENCODE_MODEL)])
 
-    def test_go_usage_reports_list_cost_and_allowance(self):
-        class Resp:
-            def __enter__(self):
-                return self
-            def __exit__(self, *a):
-                return False
-            def read(self):
-                return json.dumps({
-                    "choices": [{"message": {"content": "ok"}}],
-                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "cost": 0,
-                              "opencode": {"list_cost": 0.0042, "allowance": 0.0012}},
-                }).encode()
+        def fake(model, *args, provider=None, **kwargs):
+            seen.append((provider, model))
+            return "ok"
 
-        saved_keys, saved_idx = te.OPENCODE_KEYS[:], te._KEY_IDX["OPENCODE"]
-        saved_usage = dict(te.USAGE)
-        saved_open = te.urllib.request.urlopen
-        te.OPENCODE_KEYS[:] = ["oc_sk_test"]
-        te._KEY_IDX["OPENCODE"] = 0
-        for k in te.USAGE:
-            te.USAGE[k] = 0 if k != "cost" else 0.0
-        te.urllib.request.urlopen = lambda req, timeout=0: Resp()
-        try:
-            te.translate("deepseek-v4.1-flash", "s", "u", 0.2, 10, 5, provider="opencode-go")
-            usage = dict(te.USAGE)
-            summary = te.usage_summary()
-        finally:
-            te.urllib.request.urlopen = saved_open
-            te.OPENCODE_KEYS[:] = saved_keys
-            te._KEY_IDX["OPENCODE"] = saved_idx
-            te.USAGE.update(saved_usage)
-        self.assertEqual(usage["cost"], 0.0)
-        self.assertAlmostEqual(usage["list_cost"], 0.0042)
-        self.assertAlmostEqual(usage["allowance"], 0.0012)
-        self.assertIn("list $0.0042", summary)
-        self.assertIn("Go allowance $0.0012", summary)
+        err = io.StringIO()
+        with mock.patch.object(te, "translate", fake), \
+                mock.patch("sys.argv", ["translate_epub.py", *argv, "--text", "hi"]), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as cm:
+            te.main()
+        return cm.exception.code, seen, err.getvalue()
+
+    def test_openrouter_is_the_default_and_deepseek_only_when_named(self):
+        self.assertEqual(self._main()[:2], (0, [("openrouter", te.DEFAULT_OPENROUTER_MODEL)]))
+        self.assertEqual(self._main("--provider", "deepseek")[:2],
+                         (0, [("deepseek", te.DEFAULT_DEEPSEEK_MODEL)]))
+
+    def test_removed_provider_is_refused_with_the_ones_to_use(self):
+        for name in ("opencode", "opencode-go"):
+            code, seen, err = self._main("--provider", name)
+            self.assertEqual((code, seen), (2, []))
+            self.assertIn(f"provider {name!r} was removed", err)
+            self.assertIn("openrouter", err)
+            self.assertIn("deepseek", err)
+
+    def test_unknown_provider_never_falls_through_to_openrouter(self):
+        with mock.patch.object(te, "_translate_openrouter") as call, self.assertRaises(ValueError):
+            te.translate("m", "s", "u", 0.2, 10, 5, provider="opencode-go")
+        call.assert_not_called()
+
+    def test_failing_provider_does_not_switch_to_the_other(self):
+        for name, other in (("openrouter", "deepseek"), ("deepseek", "openrouter")):
+            with mock.patch.object(te, f"_translate_{name}", side_effect=te.BackendRequest("down")), \
+                    mock.patch.object(te, f"_translate_{other}") as call, \
+                    self.assertRaises(te.BackendRequest):
+                te.translate("m", "s", "u", 0.2, 10, 5, provider=name)
+            call.assert_not_called()
 
 
 class TestAuditFixes2(unittest.TestCase):

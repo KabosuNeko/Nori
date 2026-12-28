@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Batch-translate EPUB novels (English/Japanese/Chinese -> Vietnamese).
 
-Reads an EPUB, extracts chapter text, translates it via OpenRouter, the official
-DeepSeek API or OpenCode, and writes a new EPUB preserving the original
+Reads an EPUB, extracts chapter text, translates it via OpenRouter or the
+official DeepSeek API, and writes a new EPUB preserving the original
 structure: images, CSS, fonts and inline text formatting
 (italic/bold/underline/sup/sub) are kept.
 
@@ -42,6 +42,7 @@ from urllib.parse import unquote
 from bs4 import BeautifulSoup, NavigableString
 from bs4.element import CData, PreformattedString
 
+PROVIDERS = ("openrouter", "deepseek")
 DEFAULT_PROVIDER = "openrouter"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
@@ -59,17 +60,14 @@ DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 # weekends) — i.e. 08:00-11:00 and 13:00-17:00 Vietnam time. Driving a run
 # outside those windows halves the bill for free.
 DEEPSEEK_PEAK_UTC = ((1, 4), (6, 10))
-# OpenCode Console Inference API (OpenAI-compatible Chat Completions).
-# Pay-as-you-go and Go subscriptions use different base URLs; both take a
-# Console personal/service-account API key (oc_sk_...). Free-tier models only
-# work inside OpenCode itself and return HTTP 403 from scripts.
-OPENCODE_URL = "https://opencode.ai/inference/openai/v1/chat/completions"
-OPENCODE_GO_URL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
-DEFAULT_OPENCODE_MODEL = "deepseek-v4.1-flash"
 
 
-def is_opencode_provider(provider: str) -> bool:
-    return provider in ("opencode", "opencode-go")
+def provider_name(value: str) -> str:
+    """argparse type for --provider: say what to use instead of a removed backend."""
+    if value in ("opencode", "opencode-go"):
+        raise argparse.ArgumentTypeError(
+            f"provider {value!r} was removed; use {' or '.join(PROVIDERS)}")
+    return value
 
 
 def is_deepseek_peak(when: float | None = None) -> bool:
@@ -83,10 +81,8 @@ def is_deepseek_peak(when: float | None = None) -> bool:
 
 # Token/cost accounting for the run: every response already carries `usage`, so
 # a run can report what it really spent instead of guessing from prompt size.
-# OpenRouter reports a real dollar cost; DeepSeek reports tokens only; OpenCode
-# Go reports cash cost 0 plus list_cost/allowance (quota consumed on the plan).
-USAGE = {"requests": 0, "input": 0, "cached": 0, "output": 0, "cost": 0.0,
-         "list_cost": 0.0, "allowance": 0.0}
+# OpenRouter reports a real dollar cost; DeepSeek reports tokens only.
+USAGE = {"requests": 0, "input": 0, "cached": 0, "output": 0, "cost": 0.0}
 _USAGE_LOCK = threading.Lock()
 
 
@@ -105,23 +101,10 @@ def _account_usage(usage, count: int = 1) -> None:
     details = usage.get("prompt_tokens_details")
     if not cached and isinstance(details, dict) and isinstance(details.get("cached_tokens"), (int, float)):
         cached = float(details["cached_tokens"])
-    oc = usage.get("opencode") if isinstance(usage.get("opencode"), dict) else {}
-    if not cached and isinstance(oc.get("tokens"), dict):
-        cache_read = oc["tokens"].get("cache_read")
-        if isinstance(cache_read, (int, float)):
-            cached = float(cache_read)
     input_t = num("prompt_tokens", "input_tokens")
     output_t = num("completion_tokens", "output_tokens")
     cost = num("cost")
-    list_cost = num("list_cost")
-    allowance = num("allowance")
-    oc_list = oc.get("list_cost")
-    oc_allowance = oc.get("allowance")
-    if not list_cost and isinstance(oc_list, (int, float)):
-        list_cost = float(oc_list)
-    if not allowance and isinstance(oc_allowance, (int, float)):
-        allowance = float(oc_allowance)
-    if not (input_t or output_t or cached or cost or list_cost or allowance):
+    if not (input_t or output_t or cached or cost):
         return  # provider reported nothing: don't count it as a request
     with _USAGE_LOCK:
         USAGE["requests"] += max(1, int(count))
@@ -129,8 +112,6 @@ def _account_usage(usage, count: int = 1) -> None:
         USAGE["cached"] += cached
         USAGE["output"] += output_t
         USAGE["cost"] += cost
-        USAGE["list_cost"] += list_cost
-        USAGE["allowance"] += allowance
 
 
 def usage_summary() -> str:
@@ -141,10 +122,6 @@ def usage_summary() -> str:
             f" ({int(USAGE['cached']):,} cached), {int(USAGE['output']):,} out")
     if USAGE["cost"]:
         text += f", ${USAGE['cost']:.4f}"
-    elif USAGE["list_cost"]:
-        text += f", list ${USAGE['list_cost']:.4f}"
-    if USAGE["allowance"]:
-        text += f", Go allowance ${USAGE['allowance']:.4f}"
     return text
 
 # OpenRouter endpoint-provider lock: only this provider is used and endpoint
@@ -200,10 +177,6 @@ def load_env(path: str = ENV_PATH) -> None:
 
 load_env()
 
-# Go requires a stable session header per conversation for routing/prompt cache.
-OPENCODE_SESSION = os.environ.get("OPENCODE_SESSION") or (
-    "novel-translator-" + os.urandom(12).hex())
-
 
 def _collect_env_keys(prefix: str) -> list:
     """Return API keys from env vars starting with `prefix`.
@@ -232,16 +205,12 @@ def _collect_env_keys(prefix: str) -> list:
 
 OPENROUTER_KEYS = _collect_env_keys("OPENROUTER_API_KEY")
 DEEPSEEK_KEYS = _collect_env_keys("DEEPSEEK_API_KEY")
-OPENCODE_KEYS = _collect_env_keys("OPENCODE_API_KEY")
 
 _KEY_HELP = {
     "OPENROUTER": "Add it to .env as OPENROUTER_API_KEY=... "
                   "(get one at https://openrouter.ai/settings/keys)",
     "DEEPSEEK": "Add it to .env as DEEPSEEK_API_KEY=... "
                 "(get one at https://platform.deepseek.com/api_keys)",
-    "OPENCODE": "Create a Console personal or "
-                "service-account API key at https://opencode.ai/console "
-                "(oc_sk_...) and add OPENCODE_API_KEY=... to .env",
 }
 _KEY_IDX = dict.fromkeys(_KEY_HELP, 0)
 # --parallel translates chapters in threads: picking a key and moving to the next
@@ -1573,19 +1542,15 @@ def translate(model: str, system: str, user: str, temperature: float, max_tokens
               timeout: int, json_mode: bool = False,
               provider: str = DEFAULT_PROVIDER,
               openrouter_delay: float = 0.0,
-              deepseek_delay: float = 0.0,
-              opencode_delay: float = 0.0) -> str:
-    """Translate a single prompt via OpenRouter, DeepSeek or OpenCode Console."""
+              deepseek_delay: float = 0.0) -> str:
+    """Translate a single prompt via OpenRouter or DeepSeek; never switches between them."""
+    if provider not in PROVIDERS:
+        raise ValueError(f"unknown provider {provider!r}")
     if provider == "deepseek":
         return _translate_deepseek(model=model, system=system, user=user,
                                    temperature=temperature, max_tokens=max_tokens,
                                    timeout=timeout, json_mode=json_mode,
                                    delay=deepseek_delay)
-    if is_opencode_provider(provider):
-        return _translate_opencode(model=model, system=system, user=user,
-                                   temperature=temperature, max_tokens=max_tokens,
-                                   timeout=timeout, json_mode=json_mode,
-                                   provider=provider, delay=opencode_delay)
     return _translate_openrouter(model=model, system=system, user=user,
                                  temperature=temperature, max_tokens=max_tokens,
                                  timeout=timeout, json_mode=json_mode,
@@ -1617,8 +1582,7 @@ def _deepseek_payload(model: str, system: str, user: str, temperature: float,
 
 
 def _chat_with_retry(label, url, keys, get_key, make_payload, make_headers, timeout, *, delay=0.0, retry_default=10.0, quota_markers=(),
-                     quota_note="", backend_codes=(500, 502, 503), outer_wait=2.0,
-                     http_hook=None) -> str:
+                     quota_note="", backend_codes=(500, 502, 503), outer_wait=2.0) -> str:
     """Shared key-rotation/retry loop for OpenAI-compat chat providers."""
     last_err = None
     nkeys = max(1, len(keys))
@@ -1660,9 +1624,6 @@ def _chat_with_retry(label, url, keys, get_key, make_payload, make_headers, time
                     continue
                 if e.code in backend_codes:
                     raise BackendRequest(f"{label} backend error ({e.code}): {err_msg[:200]}")
-                hook_msg = http_hook(e) if http_hook else None
-                if hook_msg:
-                    raise RuntimeError(hook_msg) from e
                 raise RuntimeError(f"{label} HTTP {e.code}: {err_msg or body[:300]}") from e
             except OSError as e:  # URLError, plus read timeouts/resets urlopen leaves raw
                 raise ServerError(str(e)) from e
@@ -1687,59 +1648,6 @@ def _translate_deepseek(model: str, system: str, user: str, temperature: float,
         timeout, delay=delay, retry_default=10.0,
         quota_markers=("balance", "quota"), quota_note=" (insufficient balance/quota)",
         backend_codes=(500, 502, 503), outer_wait=2.0)
-
-
-def _opencode_payload(model: str, system: str, user: str, temperature: float,
-                      max_tokens: int, json_mode: bool) -> dict:
-    """Build the OpenCode Console (OpenAI-compatible) request body."""
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-    }
-    # OpenCode Go enables reasoning by default on deepseek-v4.1-flash; it
-    # burned ~8x output tokens on a translation benchmark. "none" disables it
-    # (verified live). Other models have different effort sets (e.g. kimi-k3
-    # only accepts "max"), so only send the field for the tested family.
-    if model.startswith("deepseek-v4.1-flash"):
-        payload["reasoning_effort"] = "none"
-    if json_mode:
-        payload["response_format"] = {"type": "json_object"}
-    return payload
-
-
-def _opencode_headers(key: str) -> dict:
-    return {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + key,
-        "User-Agent": "novel-translator/1.0",
-        "x-opencode-session": OPENCODE_SESSION,
-    }
-
-
-def _translate_opencode(model: str, system: str, user: str, temperature: float,
-                        max_tokens: int, timeout: int, json_mode: bool = False,
-                        provider: str = "opencode", delay: float = 0.0) -> str:
-    """Call OpenCode Console Inference API (Go or pay-as-you-go endpoint)."""
-    url = OPENCODE_GO_URL if provider == "opencode-go" else OPENCODE_URL
-
-    def http_hook(e):
-        if e.code == 403 and "free" in model.lower():
-            return (f"OpenCode HTTP 403 for free model {model!r}: free-tier models "
-                    "are only available inside OpenCode; use a paid/Go model "
-                    "(e.g. deepseek-v4.1-flash) from scripts")
-        return None
-
-    return _chat_with_retry(
-        "OpenCode", url, OPENCODE_KEYS, lambda: _api_key("OPENCODE", OPENCODE_KEYS),
-        lambda: _opencode_payload(model, system, user, temperature, max_tokens, json_mode),
-        _opencode_headers, timeout, delay=delay, retry_default=30.0,
-        quota_markers=("per day", "quota"), quota_note=" (quota/rate limit)",
-        backend_codes=(500, 502, 503, 504), outer_wait=2.0, http_hook=http_hook)
 
 
 def _openrouter_payload(model: str, system: str, user: str, temperature: float,
@@ -2088,7 +1996,7 @@ def _plain_tail_from_translations(translations: list, limit: int = 300) -> str:
     return tail
 
 
-def translate_chunk(model, system, fallback_system, sources, temperature, max_tokens, timeout, retries, provider=DEFAULT_PROVIDER, openrouter_delay=0.0, deepseek_delay=0.0, context: str = "", opencode_delay=0.0):
+def translate_chunk(model, system, fallback_system, sources, temperature, max_tokens, timeout, retries, provider=DEFAULT_PROVIDER, openrouter_delay=0.0, deepseek_delay=0.0, context: str = ""):
     """Translate a list of source strings; returns the same-length list.
 
     Uses a compact JSON round-trip ({"b": [...]}) -> ({"t": [...]}) so block
@@ -2105,8 +2013,7 @@ def translate_chunk(model, system, fallback_system, sources, temperature, max_to
                              timeout=timeout, json_mode=True,
                              provider=provider,
                              openrouter_delay=openrouter_delay,
-                             deepseek_delay=deepseek_delay,
-                             opencode_delay=opencode_delay)
+                             deepseek_delay=deepseek_delay)
             items = parse_chunk_answer(resp, sources)
             if items is not None:
                 return strip_copied_context(items, context)
@@ -2132,8 +2039,7 @@ def translate_chunk(model, system, fallback_system, sources, temperature, max_to
                                       temperature=temperature, max_tokens=max_tokens,
                                       timeout=timeout, provider=provider,
                                       openrouter_delay=openrouter_delay,
-                                      deepseek_delay=deepseek_delay,
-                                      opencode_delay=opencode_delay))
+                                      deepseek_delay=deepseek_delay))
         if not resp:
             raise BackendRequest(f"{provider}: empty answer for block")
         out.append(strip_copied_context([resp], context)[0])
@@ -2242,7 +2148,6 @@ def translate_img_attrs(soup: BeautifulSoup, model: str, system: str, fallback_s
                         temperature: float, max_tokens: int, timeout: int, retries: int,
                         provider: str, openrouter_delay: float = 0.0,
                         deepseek_delay: float = 0.0,
-                        opencode_delay: float = 0.0,
                         glossary_text: str = "") -> int:
     """Extract and translate meaningful image alt and title attributes in the document."""
     imgs = soup.find_all("img")
@@ -2259,7 +2164,7 @@ def translate_img_attrs(soup: BeautifulSoup, model: str, system: str, fallback_s
     translations = translate_chunk(
         model, system, fallback_system, sources, temperature, max_tokens,
         timeout, retries, provider, openrouter_delay, deepseek_delay,
-        context=img_ctx, opencode_delay=opencode_delay
+        context=img_ctx
     )
     count = 0
     for (img, attr, _val), trans in zip(targets, translations):
@@ -2462,7 +2367,6 @@ def finish_document(soup, args, system, fallback_system, cache_path, cache_write
                         getattr(args, "provider", DEFAULT_PROVIDER),
                         getattr(args, "openrouter_delay", 0.0),
                         getattr(args, "deepseek_delay", 0.0),
-                        getattr(args, "opencode_delay", 0.0),
                         glossary_text=glossary_text)
     new_html = str(soup)
     if cache_write and args.cache_dir and not args.no_cache:
@@ -2504,7 +2408,6 @@ def translate_document(book, doc_name, args, glossary_text, cast_text, cast_hint
             getattr(args, "openrouter_delay", 0.0),
             getattr(args, "deepseek_delay", 0.0),
             context=ctx,
-            opencode_delay=getattr(args, "opencode_delay", 0.0),
         )
         apply_translations(chunk, tables, translations)
         prev_translated_tail = _plain_tail_from_translations(translations)
@@ -2551,8 +2454,7 @@ def qa_review_document(src_text: str, dst_text: str, glossary: str, cast: str,
                        instructions: str, model: str, max_tokens: int,
                        timeout: int, provider: str,
                        openrouter_delay: float = 0.0,
-                       deepseek_delay: float = 0.0,
-                       opencode_delay: float = 0.0) -> str:
+                       deepseek_delay: float = 0.0) -> str:
     """Ask the running LLM to QA-review one freshly translated chapter.
 
     Uses the same backend/model as the translation so the reviewer sees the
@@ -2572,7 +2474,7 @@ def qa_review_document(src_text: str, dst_text: str, glossary: str, cast: str,
     resp = translate(model, QA_SYSTEM_PROMPT, user, 0.1, min(max_tokens, 8000),
                      timeout, json_mode=True,
                      provider=provider, openrouter_delay=openrouter_delay,
-                     deepseek_delay=deepseek_delay, opencode_delay=opencode_delay)
+                     deepseek_delay=deepseek_delay)
     return _strip_fence(resp)
 
 
@@ -3079,7 +2981,7 @@ def build_run_manifest(args, src: str, dst: str, input_path: str, out_path: str,
                        fingerprint: str, payload: dict, documents: int, total: int) -> dict:
     """Provenance for one run, without secrets/endpoints. Stored next to cache."""
     usage = {key: USAGE[key] for key in
-             ("requests", "input", "cached", "output", "cost", "list_cost", "allowance")}
+             ("requests", "input", "cached", "output", "cost")}
     return {
         "version": 1,
         "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -3255,7 +3157,6 @@ def extract_chapter_memory(source_text: str, dst_text: str, args) -> tuple[str |
         json_mode=True, provider=provider,
         openrouter_delay=getattr(args, "openrouter_delay", 0.0),
         deepseek_delay=getattr(args, "deepseek_delay", 0.0),
-        opencode_delay=getattr(args, "opencode_delay", 0.0),
     )
     return parse_memory_response(resp, source_text)
 
@@ -3467,15 +3368,13 @@ def main():
     p.add_argument("--text", help="translate a single string to stdout and exit")
     p.add_argument("--src", default=None, help="source language code (default: from EPUB metadata, or 'en')")
     p.add_argument("--dst", default="vi", help="target language code (default: vi)")
-    p.add_argument("--model", default=None, help=f"model name (default: {DEFAULT_OPENROUTER_MODEL} for openrouter, {DEFAULT_DEEPSEEK_MODEL} for deepseek, {DEFAULT_OPENCODE_MODEL} for opencode/opencode-go)")
-    p.add_argument("--provider", default=DEFAULT_PROVIDER, choices=["openrouter", "deepseek", "opencode", "opencode-go"],
-                   help="backend: openrouter (default), deepseek (official API), opencode (Console pay-as-you-go), opencode-go (Console Go subscription); keys from .env")
+    p.add_argument("--model", default=None, help=f"model name (default: {DEFAULT_OPENROUTER_MODEL} for openrouter, {DEFAULT_DEEPSEEK_MODEL} for deepseek)")
+    p.add_argument("--provider", default=DEFAULT_PROVIDER, type=provider_name, choices=PROVIDERS,
+                   help="backend: openrouter (default), deepseek (official API); keys from .env")
     p.add_argument("--openrouter-delay", type=float, default=1,
                    help="seconds to pace OpenRouter requests (default: 1.0; paid keys have no daily cap)")
     p.add_argument("--deepseek-delay", type=float, default=0.0,
                    help="seconds to pace DeepSeek requests (default: 0.0)")
-    p.add_argument("--opencode-delay", type=float, default=0.0,
-                   help="seconds to pace OpenCode Console requests (default: 0.0)")
     p.add_argument("--glossary", default=None, help="glossary file: lines 'term[|alias...]<TAB>translation[<TAB>hard_locked|preferred|forbidden|context_dependent]', '#' comments (default: <volume>.glossary.txt or glossary.txt beside the input)")
     p.add_argument("--cast", default=None, help="cast file: one line per character, 'name<TAB>role + address terms used for/with them', '#' comments (default: <volume>.cast.txt or cast.txt beside the input)")
     p.add_argument("--instructions", default=None, help="instructions file: project-wide translation rules (tone, terminology, naming, P.O.V.) added to the system prompt, '#' comments (default: <volume>.instructions.txt or instructions.txt beside the input)")
@@ -3546,8 +3445,6 @@ def main():
     if args.model is None:
         if args.provider == "deepseek":
             args.model = DEFAULT_DEEPSEEK_MODEL
-        elif is_opencode_provider(args.provider):
-            args.model = DEFAULT_OPENCODE_MODEL
         else:
             args.model = DEFAULT_OPENROUTER_MODEL
     if args.chunk_words is None:
@@ -3577,8 +3474,7 @@ def main():
                                  args.glossary, args.cast,
                                  args.provider, openrouter_delay=args.openrouter_delay,
                                  deepseek_delay=args.deepseek_delay,
-                                 instructions=args.instructions,
-                                 opencode_delay=args.opencode_delay))
+                                 instructions=args.instructions))
 
     if not args.input:
         p.error("need an input .epub (or --text/--self-test/--make-sample)")
@@ -3693,7 +3589,7 @@ def main():
               "Mon-Fri are peak, i.e. 08:00-11:00 and 13:00-17:00 Vietnam time.")
 
     if args.batch and args.provider != "openrouter":
-        p.error("--batch needs --provider openrouter (DeepSeek and OpenCode Go have no batch endpoint here)")
+        p.error("--batch needs --provider openrouter (DeepSeek has no batch endpoint here)")
 
     if args.dry_run:
         for doc in book["spine"]:
@@ -3863,7 +3759,7 @@ def main():
         sys.exit(1)
 
 
-def translate_text(text, src, dst, model, temperature, max_tokens, timeout, glossary, cast, provider=DEFAULT_PROVIDER, openrouter_delay=0.0, deepseek_delay=0.0, instructions=None, opencode_delay=0.0):
+def translate_text(text, src, dst, model, temperature, max_tokens, timeout, glossary, cast, provider=DEFAULT_PROVIDER, openrouter_delay=0.0, deepseek_delay=0.0, instructions=None):
     gl = _read_clean(glossary) if glossary else ""
     ct = ""
     if cast:
@@ -3874,8 +3770,7 @@ def translate_text(text, src, dst, model, temperature, max_tokens, timeout, glos
         print(translate(model=model, system=system_prompt(src, dst, gl, ct, json_mode=False, instructions=ins),
                         user=text, temperature=temperature, max_tokens=max_tokens,
                         timeout=timeout, provider=provider,
-                        openrouter_delay=openrouter_delay, deepseek_delay=deepseek_delay,
-                        opencode_delay=opencode_delay))
+                        openrouter_delay=openrouter_delay, deepseek_delay=deepseek_delay))
         return 0
     except (ServerError, BackendRequest, RuntimeError) as e:
         sys.stderr.write(f"Remote API failed: {e}\n")
@@ -4081,8 +3976,7 @@ def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
             getattr(args, "provider", DEFAULT_PROVIDER),
             getattr(args, "openrouter_delay", 0.0),
             getattr(args, "deepseek_delay", 0.0),
-            context=ctx,
-            opencode_delay=getattr(args, "opencode_delay", 0.0))
+            context=ctx)
     except (ServerError, BackendRequest, RuntimeError, ValueError) as e:
         return None, {"mapped": True, "reason": str(e)}
     cleaned_list = []
@@ -4202,8 +4096,7 @@ def qa_and_fix_chapter(book, doc, new_html, args, glossary_text, cast_text, cast
             args.qa_model or args.model,
             args.max_tokens, args.timeout,
             args.provider, getattr(args, "openrouter_delay", 0.0),
-            getattr(args, "deepseek_delay", 0.0),
-            getattr(args, "opencode_delay", 0.0))
+            getattr(args, "deepseek_delay", 0.0))
         if _qa_items(report) is None:
             # Saving it would mark the chapter as reviewed with 0 errors forever.
             raise ValueError(f"QA answer has no error list: {report[:120]!r}")
@@ -4386,8 +4279,7 @@ def polish_chapter(book, doc, new_html, args, glossary_text, cast_text,
                 getattr(args, "provider", DEFAULT_PROVIDER),
                 getattr(args, "openrouter_delay", 0.0),
                 getattr(args, "deepseek_delay", 0.0),
-                context=ctx,
-                opencode_delay=getattr(args, "opencode_delay", 0.0))
+                context=ctx)
             cleaned_group = []
             for idx, token_text, old_plain, cand, dst_table in zip(
                     group, token_texts, old_plains, translated, tables):
@@ -4669,8 +4561,7 @@ def build_glossary(book: dict, args) -> list:
                              temperature=args.temperature, max_tokens=args.max_tokens,
                              timeout=args.timeout, json_mode=False,
                              provider=args.provider, openrouter_delay=getattr(args, "openrouter_delay", 0.0),
-                             deepseek_delay=getattr(args, "deepseek_delay", 0.0),
-                             opencode_delay=getattr(args, "opencode_delay", 0.0))
+                             deepseek_delay=getattr(args, "deepseek_delay", 0.0))
         except (ServerError, BackendRequest, RuntimeError) as e:
             print(f"  [warn] glossary call failed: {e}", file=sys.stderr)
             return ""

@@ -30,7 +30,8 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. Lệnh Python là `
    So số chương với mục lục gốc (trang mục lục, `toc.ncx`, trang nhà xuất bản). Thiếu
    chương, dừng giữa chừng không có phần kết, hay có bản dài hơn cùng tên thì đây là **bản
    trích**; không chắc thì ghi vào lần hỏi một. Bản trích hay bản thử dừng ở `books/`.
-   Backend theo lời người dùng, không nói thì để mặc định. Thêm cờ thì dùng cùng
+   Backend mặc định là `openrouter`; chỉ thêm `--provider deepseek` khi người dùng nói. Backend
+   lỗi hay hết tiền thì dừng và báo, không tự đổi sang cái kia. Thêm cờ thì dùng cùng
    bộ cờ cho mọi lệnh sau.
 2. **Hiểu truyện.** Đọc [hieu-truyen.md](hieu-truyen.md) rồi làm theo: đọc lướt cả
    cuốn, tra trang nhà xuất bản và wiki, ghi `books/<ten>/boi-canh.md` dưới 1.000 từ,

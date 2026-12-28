@@ -6,41 +6,26 @@
 |---|---|---|
 |`openrouter` (mặc định)|OpenAI-compat|`OPENROUTER_API_KEY_n`|
 |`deepseek`|api.deepseek.com|`DEEPSEEK_API_KEY_n`|
-|`opencode`|`opencode.ai/inference/openai/v1/chat/completions` (pay-as-you-go)|`OPENCODE_API_KEY_n` (`oc_sk_...`)|
-|`opencode-go`|`opencode.ai/inference/go/openai/v1/chat/completions` (gói Go)|`OPENCODE_API_KEY_n`|
 
-- KHÔNG failover giữa backend (không còn backend local; Ollama đã bị bỏ).
+- KHÔNG failover giữa backend: `deepseek` chỉ chạy khi gõ `--provider deepseek`, tên
+  provider lạ hay đã gỡ thì báo lỗi, không rơi về `openrouter` (không còn backend local; Ollama đã bị bỏ).
 - Model default: OR `deepseek/deepseek-v4.1-flash` (build V4.1 mới nhất, nhận đủ
   sampling param script gửi, có `:batch`), DeepSeek official `deepseek-flash`
   (= cùng V4.1-Flash; tên cũ `deepseek-v4-flash`/`deepseek-chat` là alias cho
-  build đã retire — đừng dùng), OpenCode `deepseek-v4.1-flash` (model ID không
-  có tiền tố `opencode-go/`; danh sách công khai ở
-  `https://opencode.ai/inference/go/v1/models`).
-- OpenCode Console: key tạo ở Console (Account > Personal API keys, permission
-  Models only là đủ). Model `*-free` **chỉ chạy trong OpenCode**, script gọi sẽ
-  bị 403 — dùng model trả phí/Go. Payload OpenCode là OpenAI-compat tối giản
-  (`_opencode_payload`, không gửi `provider`/`reasoning`/SAMPLE_PARAMS của OR;
-  chỉ gửi thêm `reasoning_effort: none` cho dòng `deepseek-v4.1-flash` đã test,
-  model khác bỏ field để tránh 400 vì bộ effort khác nhau); header có
-  `x-opencode-session` ổn định cho routing/prompt cache. Go không có batch API
-  cho script (`--batch` chỉ OR).
-  `--opencode-delay` (mặc định 0) pace request. Usage Go: `cost` = 0, còn
-  `list_cost`/`allowance` được cộng vào `USAGE` và ghi vào manifest.
+  build đã retire — đừng dùng).
 - Đổi default model thì đo trước: `--list-models` (giá live, không cần key) +
   A/B một chương bằng `.qa.json` của chính script, đừng đổi theo cảm giác.
 - Model bật thinking mặc định trả content rỗng → payload PHẢI tắt:
   `"reasoning": {"enabled": false}` (OpenRouter) / `"thinking": {"type":
-  "disabled"}` (DeepSeek) / `"reasoning_effort": "none"` (OpenCode; đã test live
-  với `opencode-go/deepseek-v4.1-flash`: output token giảm ~8x, 76s → 32s trên
-  benchmark 2 chương). Đã có sẵn trong `_*_payload`.
+  "disabled"}` (DeepSeek). Đã có sẵn trong `_*_payload`.
 - OR khoá cứng endpoint (`StreamLake`, `allow_fallbacks: false`) để provider swap
   giữa chừng không đổi context/quality: `--or-provider`, `--no-or-lock`.
 - Nhiều key: `_collect_env_keys` (`_1`, `_2`, ...), 429 → xoay key. Mọi state
   chung (idx key) bọc `_KEY_LOCK` — `--parallel` > 1 có nhiều thread cùng gọi.
-- Thêm provider mới: (1) URL + model default, (2) collect + rotate key, (3)
+- Thêm provider mới: (1) URL + model default + tên trong `PROVIDERS`, (2) collect + rotate key, (3)
   `_translate_<name>()`, (4) nhánh trong `translate()`, (5) delay xuyên
   `translate_chunk`/`translate_document`/`translate_text`, (6) `--<name>-delay` +
-  `choices` + model default trong `main()`.
+  model default trong `main()`.
 - Đổi model: lấy từ `GET https://openrouter.ai/api/v1/models`, ưu tiên ctx ≥ 120K
   và chất lượng dịch tốt.
 

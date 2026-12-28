@@ -11,9 +11,7 @@ Không hardcode theo series — trỏ vào bất kỳ file `.epub` nào là ch�
 | Provider     | Loại      | Ghi chú                                   |
 |--------------|-----------|-------------------------------------------|
 | `openrouter` | API cloud | Mặc định; hỗ trợ cả chế độ batch bất đồng bộ (`--batch`) |
-| `deepseek`   | API cloud | API chính chủ DeepSeek (`api.deepseek.com`) |
-| `opencode`   | API cloud | OpenCode Console pay-as-you-go (`opencode.ai/inference`) |
-| `opencode-go` | API cloud | OpenCode Go subscription (`opencode.ai/inference/go`) |
+| `deepseek`   | API cloud | API chính chủ DeepSeek (`api.deepseek.com`); chỉ dùng khi gõ `--provider deepseek` |
 
 Script dừng và thông báo lỗi rõ ràng nếu provider đang chọn lỗi — không lặng
 lẽ chuyển sang backend khác. Các chương đã dịch vẫn được giữ trong cache.
@@ -44,9 +42,6 @@ OPENROUTER_API_KEY_1=sk-or-...
 
 # DeepSeek official — https://platform.deepseek.com/api_keys
 DEEPSEEK_API_KEY_1=sk-...
-
-# OpenCode Console/Go — https://opencode.ai/console (Account > Personal API keys)
-OPENCODE_API_KEY_1=oc_sk_...
 ```
 
 Khai báo được nhiều key (`_2`, `_3`, ...). Khi gặp lỗi 429 (hết quota), script
@@ -89,35 +84,9 @@ trong cache được tái sử dụng, không tốn token.
 .venv/bin/python translate_epub.py a.epub --provider openrouter   # mặc định
 .venv/bin/python translate_epub.py a.epub --provider deepseek     # API chính chủ DeepSeek
 
-# OpenCode Console: tạo personal/service API key (oc_sk_...) trong Console.
-# Dùng đúng endpoint theo gói của bạn: opencode (pay-as-you-go) hoặc opencode-go (gói Go).
-.venv/bin/python translate_epub.py a.epub --provider opencode-go \
-  --model deepseek-v4.1-flash
-
 # Kiểm tra nhanh 1 dòng trước khi dịch cả quyển
-.venv/bin/python translate_epub.py --provider opencode-go --text "Hello world"
+.venv/bin/python translate_epub.py --text "Hello world"
 ```
-
-Lưu ý OpenCode Console:
-- Model free-tier (`*-free`) **chỉ dùng được bên trong OpenCode**, gọi từ script
-  bằng API key sẽ nhận HTTP 403; dùng model trả phí hoặc model trong gói Go
-  (mặc định `deepseek-v4.1-flash`).
-- `--provider opencode` dùng base `https://opencode.ai/inference`, còn
-  `--provider opencode-go` dùng `https://opencode.ai/inference/go`; key là
-  `OPENCODE_API_KEY_n` (`oc_sk_...`). Script gửi kèm `x-opencode-session` để
-  OpenCode ổn định routing/prompt cache.
-- Xem model Go hiện có: `curl https://opencode.ai/inference/go/v1/models`
-  (không cần key); model truyền vào `--model` là ID không có tiền tố
-  `opencode-go/`, ví dụ `deepseek-v4.1-flash`, `qwen3.7-plus`, `claude-haiku-5-5`.
-- OpenCode Go không hỗ trợ `--batch` cho script này (batch API của OpenCode
-  không áp dụng cho model Go/free).
-- Với gói Go, `usage.cost` của API là 0 (không trừ tiền theo request); dòng
-  `Usage:` in thêm `list $...` và `Go allowance $...` lấy từ response, và
-  `manifest.json` ghi `usage.list_cost`/`usage.allowance`. Quota còn lại xem ở
-  Console hoặc `GET https://opencode.ai/inference/go/v1/usage`.
-- Script tự gửi `reasoning_effort: none` cho dòng `deepseek-v4.1-flash` (đã test
-  live, giảm ~8x output token); các model OpenCode khác không gửi field này để
-  tránh 400 do bộ effort khác nhau.
 
 ### Dịch rẻ bằng batch bất đồng bộ (`--batch`)
 
@@ -478,8 +447,8 @@ Dịch nhanh một đoạn văn bản, dùng để kiểm tra provider / model:
 
 | Cờ | Mặc định | Ý nghĩa |
 |----|----------|---------|
-| `--provider` | `openrouter` | Backend: `openrouter` (mặc định), `deepseek` (official API), `opencode` (Console pay-as-you-go), `opencode-go` (Console Go subscription) |
-| `--model` | theo provider | Model: OR `deepseek/deepseek-v4.1-flash`, DeepSeek `deepseek-flash` (= V4.1-Flash), OpenCode `deepseek-v4.1-flash` — xem `--list-models` hoặc `curl https://opencode.ai/inference/go/v1/models` |
+| `--provider` | `openrouter` | Backend: `openrouter` (mặc định), `deepseek` (official API) |
+| `--model` | theo provider | Model: OR `deepseek/deepseek-v4.1-flash`, DeepSeek `deepseek-flash` (= V4.1-Flash) — xem `--list-models` |
 | `--list-models` | - | In danh sách model OpenRouter kèm giá + có biến thể `:batch` hay không (không cần API key) |
 | `--list-sort` | `new` | `--list-models` sắp theo model mới nhất (mặc định) hoặc `cheap` = output rẻ nhất trước |
 | `--src` | từ metadata | Ngôn ngữ nguồn (`en`, `ja`, ...) |
@@ -503,7 +472,6 @@ Dịch nhanh một đoạn văn bản, dùng để kiểm tra provider / model:
 | `--update-memory [OUT]` | tắt | Trích/xuất memory JSON từ cache đã dịch (bỏ qua chương còn QA/lint HIGH); mặc định `<cache>/memory.json` |
 | `--openrouter-delay` | 1.0 | Giãn cách giữa các request OpenRouter (giây) |
 | `--deepseek-delay` | 0.0 | Giãn cách giữa các request DeepSeek (giây) |
-| `--opencode-delay` | 0.0 | Giãn cách giữa các request OpenCode Console (giây) |
 | `--or-provider` | `StreamLake` | Khoá cứng endpoint provider trên OpenRouter (chỉ gọi host này, không fallback host khác) |
 | `--no-or-lock` | - | Tắt khoá endpoint: để OpenRouter tự route giữa các host (và khôi phục fallback cloud) |
 | `--no-qa-chapter` | - | Tắt QA tự động từng chương (mặc định bật) |
@@ -577,7 +545,7 @@ là bước riêng `--update-memory` sau khi dịch xong.
 
 Chi phí dịch bị **token output** chi phối (giá output đắt hơn input ~5–70 lần), nên thứ tự ưu tiên là: chọn model/khung giờ rẻ, rồi mới tới giảm số request.
 
-Script in ra **chi phí thật** của mỗi lần chạy ở dòng cuối (`Usage: ... , $0.0123` — OpenRouter báo tiền thật; DeepSeek chỉ báo token để bạn tự nhân giá; OpenCode Go báo `list $...` và `Go allowance $...` vì tiền mặt theo request là $0, tiêu hao tính vào quota gói).
+Script in ra **chi phí thật** của mỗi lần chạy ở dòng cuối (`Usage: ... , $0.0123` — OpenRouter báo tiền thật; DeepSeek chỉ báo token để bạn tự nhân giá).
 
 | Cách | Tiết kiệm | Ghi chú |
 |---|---|---|

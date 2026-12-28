@@ -1,6 +1,6 @@
 """Score a real model on fixed samples: run before and after a model or prompt change.
 
-    .venv/bin/python tests/eval_model.py --provider opencode-go --runs 3
+    .venv/bin/python tests/eval_model.py --provider openrouter --runs 3
 
 Needs an API key and spends tokens, so it is neither a unit test nor part of CI.
 It measures rule-following (JSON shape, inline tokens, glossary, leftover source
@@ -68,7 +68,7 @@ def score(sources: list, items: list | None, entries: list, src: str) -> dict:
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--provider", default=te.DEFAULT_PROVIDER,
-                   choices=["openrouter", "deepseek", "opencode", "opencode-go"])
+                   type=te.provider_name, choices=te.PROVIDERS)
     p.add_argument("--model", help="default: the provider's default model")
     p.add_argument("--runs", type=int, default=1, help="answers vary; 3 or more to compare models")
     p.add_argument("--no-or-lock", action="store_true", help="let OpenRouter pick any host")
@@ -76,7 +76,7 @@ def main():
     if args.runs < 1:
         p.error("--runs must be at least 1")
     model = args.model or {"openrouter": te.DEFAULT_OPENROUTER_MODEL,
-                           "deepseek": te.DEFAULT_DEEPSEEK_MODEL}.get(args.provider, te.DEFAULT_OPENCODE_MODEL)
+                           "deepseek": te.DEFAULT_DEEPSEEK_MODEL}[args.provider]
     te.OPENROUTER_LOCK["enabled"] = not args.no_or_lock
 
     totals = collections.defaultdict(lambda: [0, 0])

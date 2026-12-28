@@ -145,5 +145,5 @@ test. Language pairs phải giữ generic: mọi thứ chỉ thuộc một serie
 model thật, trước và sau (tốn token, cần key, không chạy trong CI):
 
 ```bash
-.venv/bin/python tests/eval_model.py --provider opencode-go --runs 3
+.venv/bin/python tests/eval_model.py --provider openrouter --runs 3
 ```
