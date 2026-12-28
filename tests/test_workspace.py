@@ -130,6 +130,12 @@ class TestRetranslate(FolderCase):
         self.assertEqual(self.fake.sent.count("QA"), 1)
         self.assertTrue(all("Chapter One" not in text for text in self.fake.sent))
 
+    def test_a_chapter_named_twice_moves_once(self):
+        write_text(self.folder / "goc_vi_cache" / "OEBPS__chap1.xhtml.html", "<p>Một.</p>")
+        code, out, _ = self.run_command(workspace.retranslate, self.folder, "1", "1-2", "OEBPS/chap1.xhtml")
+        self.assertEqual(code, 0)
+        self.assertIn("Đã chuyển 1 chương", out)
+
     def test_ways_to_name_a_chapter(self):
         spine = ["a", "b", "c"]
         self.assertEqual([workspace.pick(spine, t) for t in ("2", "1-3", "c")], [["b"], spine, ["c"]])

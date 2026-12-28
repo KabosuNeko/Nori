@@ -48,7 +48,7 @@ def retire(cache_dir: Path, docs: list) -> Path | None:
 
     A report left behind would pass for a review of the next translation.
     """
-    files = [path for doc in docs for ending in ENDINGS if (path := chapter_file(cache_dir, doc, ending)).exists()]
+    files = [path for doc in dict.fromkeys(docs) for ending in ENDINGS if (path := chapter_file(cache_dir, doc, ending)).exists()]
     if not files:
         return None
     for number in itertools.count(1):

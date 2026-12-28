@@ -280,6 +280,18 @@ class TestNoWastedCalls(RunCase):
             self.assertIn("LỖI", self.stderr)
             self.assertEqual(self.fake.sent, [])
 
+    def test_a_book_without_a_spine_or_without_text_is_not_a_success(self):
+        make_book(self.book)
+        opf = read_zip(self.book)["OEBPS/content.opf"].decode()
+        for change, reason in ((lambda s: s[:s.index("<spine>")] + "</package>", "spine"),
+                               (lambda s: s.replace('<itemref idref="c1"/>', "").replace('<itemref idref="c2"/>', ""), "spine")):
+            make_book(self.book, extra={"OEBPS/content.opf": change(opf).encode()})
+            self.assertEqual(self.translate(), 1)
+            self.assertIn(reason, self.stderr)
+        make_book(self.book, {name: page("<img src='x.jpg' alt=''/>") for name in ("chap1", "chap2")}, {"OEBPS/x.jpg": b"x"})
+        self.assertEqual(self.translate(), 1)
+        self.assertIn("không có chương nào có chữ", self.stderr)
+
     def test_broken_package_or_support_file_is_reported_before_the_model(self):
         make_book(self.book)
         good = self.book.read_bytes()

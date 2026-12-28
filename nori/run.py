@@ -140,6 +140,9 @@ def dry_run(job: Job, out: Path) -> int:
 
 
 def translate_book(job: Job, source: Path, out: Path, parallel: int, ask_model: bool) -> int:
+    if not job.configs:
+        print("LỖI: không có chương nào có chữ để dịch, sách chỉ có ảnh?", file=sys.stderr)
+        return 1
     print(f"Dịch {source}: {len(job.configs)} chương có chữ, model {job.backend.model}")
     if job.backend.provider == "deepseek" and model.is_deepseek_peak():
         print("[giá] DeepSeek đang giờ cao điểm, đắt gấp đôi: 08:00-11:00 và 13:00-17:00 giờ Việt Nam, thứ Hai tới thứ Sáu.")

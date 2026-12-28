@@ -31,6 +31,9 @@ def read_epub(path) -> dict:
     spine = [resolve_href(base, manifest[ref.get("idref")]) for ref in package.iterfind("{*}spine/{*}itemref")
              if manifest.get(ref.get("idref"))]
 
+    if not spine:
+        raise ValueError("EPUB không có trang nào trong spine")
+
     def text(name):
         return " ".join((package.findtext(f"{{*}}metadata/{{*}}{name}") or "").split())
     return {"entries": entries, "spine": spine, "opf_name": opf_name, "lang": text("language")[:2].lower(),

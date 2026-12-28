@@ -67,11 +67,12 @@ def retranslate(argv=None) -> int:
         docs = [doc for text in args.chapters for doc in pick(spine, text)]
     except (OSError, ValueError) as e:
         parser.error(str(e))
+    docs = [doc for doc in dict.fromkeys(docs) if chapter_file(args.folder / CACHE, doc, PAGE).exists()]
     target = retire(args.folder / CACHE, docs)
     if target is None:
         print("Các chương này chưa có trong cache, không có gì để chuyển.")
         return 1
-    print(f"Đã chuyển {len(set(docs))} chương sang {os.path.relpath(target)}. Chạy lại lệnh dịch để dịch chúng.")
+    print(f"Đã chuyển {len(docs)} chương sang {os.path.relpath(target)}. Chạy lại lệnh dịch để dịch chúng.")
     return 0
 
 
