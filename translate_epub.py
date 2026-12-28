@@ -197,7 +197,7 @@ INLINE_TAGS = ("a", "i", "em", "b", "strong", "u", "sup", "sub", "ruby", "rt", "
                "var", "tt", "time", "bdi", "bdo")
 # `id` is kept on every inline tag: it may be the target of a note link.
 KEEP_ATTRS = {
-    "a": ("href", "id", "title", "epub:type"),
+    "a": ("href", "id", "name", "title", "epub:type"),
     "span": ("id", "class"),
 }
 # Elements that carry no translatable text of their own and must not be rebuilt
@@ -1020,7 +1020,10 @@ def protect_node(node, table: dict) -> str:
             parts.append(f' {k}="{_esc_attr(v)}"')
         inner = "".join(protect_node(c, table) for c in node.contents)
         return f"{SENTINEL}{name}{''.join(parts)}{SENTINEL_CLOSE}{inner}{SENTINEL}/{name}{SENTINEL_CLOSE}"
-    return "".join(protect_node(c, table) for c in node.contents)
+    inner = "".join(protect_node(c, table) for c in node.contents)
+    if node.get("id"):  # the tag goes, but a link may point here
+        return f'{SENTINEL}span id="{_esc_attr(node["id"])}"{SENTINEL_CLOSE}{inner}{SENTINEL}/span{SENTINEL_CLOSE}'
+    return inner
 
 
 def protect_inline(inner_html: str, table: dict | None = None) -> tuple[str, bool]:

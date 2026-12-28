@@ -145,6 +145,11 @@ class TestMarkupSurvives(InTempDir):
         for kept in ('<sup id="n1">', '<span id="m">', 'epub:type="noteref"'):
             self.assertIn(kept, out)
 
+    def test_link_targets_on_tags_that_are_dropped_survive(self):
+        out = self.translate('<ul><li>Label <p id="p1">one</p></li></ul><p><font id="f1">two</font> <a name="n">x</a></p>')
+        for kept in ('id="p1"', 'id="f1"', 'name="n"'):
+            self.assertIn(kept, out)
+
     def test_divs_in_a_wrapper_stay_separate_paragraphs(self):
         for wrapper in ("blockquote", "li", "td"):
             out = self.translate(f"<{wrapper}><div>First.</div><div>Second.</div></{wrapper}>")
