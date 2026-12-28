@@ -878,181 +878,6 @@ def _localize_nav(book: dict, changed: dict, en2vi: dict, dst: str) -> None:
             pass
 
 
-DEFAULT_STRIP_KEYWORDS = ("copyright", "signup", "sign-up", "colophon", "credit", "logo", "banner")
-
-
-def strip_publisher(book: dict, changed: dict, keywords: tuple = DEFAULT_STRIP_KEYWORDS) -> list:
-    """Drop publisher boilerplate from the final package: credit/copyright/
-    sign-up pages AND their images (a publisher's logo/banner usually carries
-    the publisher's name or a keyword like logo/banner/credit in its filename),
-    plus the OPF manifest + spine + toc.ncx references, so the EPUB stays valid.
-
-    Match is a lowercase substring test on basename of pages and image files,
-    so any publisher's naming style is handled without series-specific rules.
-    """
-    keywords = tuple(k.strip().lower() for k in keywords if k.strip())
-    if not keywords:
-        return []
-    PUB_IMAGES = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".avif")
-    targets = []
-    for name in book["entries"]:
-        low = name.lower()
-        if not (low.endswith((".xhtml", ".html", ".htm")) or low.endswith(PUB_IMAGES)):
-            continue
-        base = os.path.basename(name).lower()
-        if any(k in base for k in keywords):
-            targets.append(name)
-    if not targets:
-        return []
-    target_set = set(targets)
-    for name in targets:
-        book["entries"].pop(name, None)
-        changed.pop(name, None)
-
-    opf_name = book["opf_name"]
-    opf = book["entries"].get(opf_name)
-    if opf:
-        try:
-            oroot = ET.fromstring(opf)
-            base_dir = os.path.dirname(opf_name)
-            manifest = oroot.find(".//{*}manifest")
-            spine = oroot.find(".//{*}spine")
-            drop_ids = set()
-            if manifest is not None:
-                for it in list(manifest.findall("{*}item")):
-                    if resolve_href(base_dir, it.get("href") or "") in target_set:
-                        drop_ids.add(it.get("id"))
-                        manifest.remove(it)
-            if spine is not None:
-                for ref in list(spine.findall("{*}itemref")):
-                    if ref.get("idref") in drop_ids:
-                        spine.remove(ref)
-            if drop_ids:
-                metadata = oroot.find(".//{*}metadata")
-                if metadata is not None:
-                    for meta in list(metadata.findall("{*}meta")):
-                        if meta.get("name") == "cover" and meta.get("content") in drop_ids:
-                            metadata.remove(meta)
-            guide = oroot.find(".//{*}guide")
-            if guide is not None:
-                for ref in list(guide.findall("{*}reference")):
-                    if resolve_href(base_dir, ref.get("href") or "") in target_set:
-                        guide.remove(ref)
-            book["entries"][opf_name] = ET.tostring(oroot, encoding="utf-8", xml_declaration=True)
-        except Exception:
-            pass
-
-    for name in list(book["entries"]):
-        if not name.lower().endswith(".ncx"):
-            continue
-        try:
-            nroot = ET.fromstring(book["entries"][name])
-            base_dir = os.path.dirname(name)
-            # Innermost first, so chapters nested under a stripped page move up.
-            for parent in reversed(list(nroot.iter())):
-                for point in parent.findall(f"{{{NCX_NS}}}navPoint"):
-                    content = point.find(f"{{{NCX_NS}}}content")
-                    if content is not None and resolve_href(base_dir, content.get("src") or "") in target_set:
-                        at = list(parent).index(point)
-                        parent[at:at + 1] = point.findall(f"{{{NCX_NS}}}navPoint")
-            book["entries"][name] = ET.tostring(nroot, encoding="utf-8", xml_declaration=True)
-        except Exception:
-            pass
-
-    # Remove dangling links to stripped pages/images from content XHTML and the
-    # EPUB3 nav document (EPUBCheck RSC-012, dead menu entries, broken images).
-    for name in list(book["entries"]) + [n for n in changed if n not in book["entries"]]:
-        if not name.lower().endswith((".xhtml", ".html", ".htm")):
-            continue
-        data = changed.get(name, book["entries"].get(name))
-        if not data:
-            continue
-        text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
-        try:
-            soup = BeautifulSoup(text, "html.parser")
-            doc_dir = os.path.dirname(name)
-            modified = False
-            for tag in list(soup.find_all(["img", "source"])):
-                src = tag.get("src")
-                if src and resolve_href(doc_dir, src) in target_set:
-                    tag.decompose()
-                    modified = True
-                    continue
-                srcset = tag.get("srcset")
-                if isinstance(srcset, str) and srcset.strip():
-                    kept = []
-                    changed_srcset = False
-                    for candidate in srcset.split(","):
-                        parts = candidate.strip().split()
-                        if not parts:
-                            continue
-                        if resolve_href(doc_dir, parts[0]) in target_set:
-                            changed_srcset = True
-                            continue
-                        kept.append(candidate.strip())
-                    if changed_srcset:
-                        modified = True
-                        if kept:
-                            tag["srcset"] = ", ".join(kept)
-                        else:
-                            tag.attrs.pop("srcset", None)
-                            if not tag.get("src"):
-                                tag.decompose()
-            nav = None
-            if _is_nav_doc(text):
-                nav = soup.find("nav", attrs={"epub:type": "toc"}) or soup.find("nav", id="toc")
-            for a in list(soup.find_all("a", href=True)):
-                href = a["href"]
-                if not href or resolve_href(doc_dir, href) not in target_set:
-                    continue
-                if nav is not None and a.find_parent("nav") is nav:
-                    li = a.find_parent("li") or a
-                    if li.find("ol"):  # EPUB3 heading without a link
-                        a.name, a.attrs = "span", {}
-                    else:
-                        li.decompose()
-                else:
-                    a.unwrap()
-                modified = True
-            if modified:
-                out = str(soup).encode("utf-8")
-                if name in changed:
-                    changed[name] = out
-                elif name in book["entries"]:
-                    book["entries"][name] = out
-        except Exception:
-            pass
-
-    # Stylesheets can also point at stripped images (background-image etc.).
-    url_re = re.compile(r"""url\(\s*['"]?([^'")]+)['"]?\s*\)""", re.IGNORECASE)
-    for name in list(book["entries"]) + [n for n in changed if n not in book["entries"]]:
-        if not name.lower().endswith(".css"):
-            continue
-        data = changed.get(name, book["entries"].get(name))
-        if not data:
-            continue
-        text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
-        doc_dir = os.path.dirname(name)
-        hits = []
-
-        def repl(match):
-            url = match.group(1).strip()
-            if url and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url) \
-                    and resolve_href(doc_dir, url) in target_set:
-                hits.append(url)
-                return "none"
-            return match.group(0)
-
-        new_text = url_re.sub(repl, text)
-        if hits:
-            out = new_text.encode("utf-8")
-            if name in changed:
-                changed[name] = out
-            elif name in book["entries"]:
-                book["entries"][name] = out
-    return targets
-
-
 BLOCK_TAGS = ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote",
               "td", "th", "caption", "dt", "dd", "figcaption", "summary", "pre")
 # Layout containers that may hold bare text next to nested blocks (scraped
@@ -3138,9 +2963,6 @@ def main():
     p.add_argument("--retries", type=int, default=3, help="API retries per chunk")
     p.add_argument("--no-localize-meta", action="store_false", dest="localize_meta", default=True,
                    help="keep original toc.ncx labels and dc:title (no metadata localization before writing)")
-    p.add_argument("--strip-publisher", nargs="?", const=",".join(DEFAULT_STRIP_KEYWORDS), default="",
-                   metavar="KW1,KW2",
-                   help="remove credit/copyright/logo pages AND images (publisher-named logo/banner/credit files) from the final EPUB. Flag alone -> default keyword list (%(const)s); pass your own comma-separated basename keywords for a custom list. Off unless this flag is given.")
     p.add_argument("--build-glossary", nargs="?", const="-", metavar="OUT",
                    help="extract proper nouns/terms from the first chapters, translate them, and write a 'term<TAB>translation' glossary to OUT (default: stdout, or a file path). Does not translate the EPUB.")
     p.add_argument("--lint", action="store_true",
@@ -3398,8 +3220,6 @@ def main():
         n_vert, _flipped = normalize_vertical_layout(book, dst)
         if args.localize_meta:
             localize_meta(book, changed, dst)
-        strip_kws = tuple(s.strip() for s in args.strip_publisher.split(",") if s.strip())
-        stripped = strip_publisher(book, changed, strip_kws)
         write_epub(book, out, changed)
         manifest_path = (os.path.join(args.cache_dir, "manifest.json")
                          if args.cache_dir and not args.no_cache
@@ -3409,10 +3229,9 @@ def main():
                 args, src, dst, args.input, out, ok_docs, total))
         except OSError as e:
             print(f"[warn] could not write run manifest {manifest_path}: {e}", file=sys.stderr)
-        extra = f", stripped {len(stripped)} publisher pages" if stripped else ""
         css_note = f", relaxed {n_css} stylesheet(s)" if not args.no_relax_css else ""
         vert_note = f", normalized {n_vert} vertical stylesheet(s)" if (n_vert or _flipped) else ""
-        print(f"Wrote {out} ({len(changed)} translated documents){extra}{css_note}{vert_note}.")
+        print(f"Wrote {out} ({len(changed)} translated documents){css_note}{vert_note}.")
         summary = usage_summary()
         if summary:
             print(summary)
