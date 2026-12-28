@@ -166,7 +166,7 @@ class TestTextOption(BookCase):
         with mock.patch.dict(model.KEYS, openrouter=[]):
             out = io.StringIO()
             with mock.patch("sys.stderr", out), mock.patch("time.sleep"):
-                self.assertEqual(run.main(["--text", "hi"]), 2)
+                self.assertEqual(run.main(["--text", "hi"]), 1)
         self.assertIn("OPENROUTER_API_KEY", out.getvalue())
 
 

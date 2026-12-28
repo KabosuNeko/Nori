@@ -59,7 +59,7 @@ def main(argv=None) -> int:
             return 0
         except BackendError as e:
             print(f"LỖI: {e}", file=sys.stderr)
-            return 2
+            return 1
     if not args.input:
         p.error("cần một file .epub, hoặc --text")
 
@@ -69,7 +69,9 @@ def main(argv=None) -> int:
         job = open_job(args.input, backend, args.src, cache_dir, args.hint_once_per_chunk)
         refuse_overwrite(out, args.input, *job.support.files)
     except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
-        print(f"LỖI: {args.input}: {e}\nChưa gọi model. Xem chi tiết: python -m nori repair {args.input}", file=sys.stderr)
+        print(f"LỖI: {args.input}: {e}\nChưa gọi model.", file=sys.stderr)
+        if "EPUB" in str(e):
+            print(f"Xem chi tiết: .venv/bin/python -m nori repair {args.input}", file=sys.stderr)
         return 1
     if job.support.files:
         print("Nạp: " + ", ".join(path.name for path in job.support.files))
