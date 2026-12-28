@@ -196,7 +196,7 @@ def format_steps(folder: Path) -> list:
         problem = "; ".join(f"{name}: {found}" for name, found in checked["ket_qua"].items() if not found.startswith("ĐẠT"))
     seen = marks(folder).get("seen", (0, ""))[0] > (result.stat().st_mtime if result.exists() else 0)
     return [
-        ("đóng gói và kiểm tra", problem, "sửa work/ rồi chạy .venv/bin/python -m nori pack"),
+        ("đóng gói và kiểm tra", problem, f"sửa work/ rồi chạy: .venv/bin/python -m nori pack {folder} <trang>. Chỉ còn lệch chữ ở chỗ skill cho phép thì đi tiếp"),
         ("xem ảnh chụp trang", "" if seen else "chưa có mốc seen cho bản này",
          f"mở từng ảnh trong {folder}/anh/, rồi chạy: .venv/bin/python -m nori mark {folder} seen"),
     ]

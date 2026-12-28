@@ -81,8 +81,8 @@ chụp giữa hoặc cuối chương.
    giải thích được hoặc sửa. Xem xong thì `.venv/bin/python -m nori mark books/<ten> seen`. Model
    không xem được ảnh thì ghi "chưa xem trang" và **không được báo xong**.
 
-Có lỗi thì sửa `work/` rồi chạy lại lệnh trên, tới khi mã thoát là 0. Kết quả chỉ có giá trị
-cho lần chạy cuối: đã sửa thêm dù một chữ thì chạy lại và mở lại ảnh. Không sửa công cụ kiểm tra.
+Có lỗi thì sửa `work/` rồi chạy lại lệnh trên, tới khi mọi mục `ĐẠT`. Riêng so chữ được phép còn
+`LỆCH` (mã thoát 1) khi mọi chỗ lệch là phần nói ở mục 1. Kết quả chỉ có giá trị cho lần chạy cuối: đã sửa thêm dù một chữ thì chạy lại và mở lại ảnh. Không sửa công cụ kiểm tra.
 
 ## Khi nào dừng
 
@@ -92,7 +92,8 @@ hết khi phải sửa ảnh hay chữ thì đưa vào câu hỏi cuối.
 ## Xong
 
 Chỉ báo "xong" khi lệnh `pack` cuối cùng đạt mọi mục (so chữ và ảnh, bố cục, EPUBCheck 0/0, bản
-gốc không đổi) và đã tự xem ảnh chụp.
+gốc không đổi), chỗ lệch chữ nào còn lại cũng là phần được phép và đã ghi nhật ký, và đã tự xem
+ảnh chụp.
 
 - **Còn điều cần hỏi:** hỏi một lần bằng bảng *vị trí / trước / sau / lý do*, để
   sách ở `books/<ten>/sau.epub`. Được trả lời thì sửa và chạy lại vòng kiểm tra.
