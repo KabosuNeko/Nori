@@ -1,6 +1,6 @@
 """Đổi đại từ trong lời thoại của một file cache, chặn mọi thay đổi khác.
 
-    python -m nori pronouns <cache.html> <fixes.tsv>
+    uv run nori pronouns <cache.html> <fixes.tsv>
 
 fixes.tsv: mỗi dòng `cụm cũ<TAB>cụm mới`, chép đúng từ file .html (kể cả thẻ), cụm cũ chỉ
 xuất hiện một lần. Chữ ngoài ngoặc kép, thẻ, hoặc từ không phải đại từ mà bị đổi thì báo lỗi

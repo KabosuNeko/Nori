@@ -23,14 +23,14 @@ Không làm mất dấu câu trong tiêu đề: "1." vẫn là "1.", không thà
 ## Các bước
 
 Chạy ở gốc repo. `<ten>` là tên ngắn không dấu của sách. Mở phiên mới thì chạy
-`.venv/bin/python -m nori status books/<ten>` để biết đang ở đâu.
+`uv run nori status books/<ten>` để biết đang ở đâu.
 
 1. **Chuẩn bị.** `git check-ignore -q books/x.html` phải thành công, nếu không
    thì dừng. Tạo `books/<ten>/`, chép sách vào đó thành `source.epub`, ghi
    `sha256sum` của file nguồn và `source.epub` vào `books/<ten>/source.sha256`.
    Tìm tên bộ trong `books/Epub/NHAT-KY-SUA*.md`, nếu có, để không làm lại việc cũ. Nguồn là
-   PDF thì `.venv/bin/python -m nori pdf sach.pdf -o books/<ten>/source.epub` trước.
-2. **Khảo sát.** Chạy `.venv/bin/python -m nori repair books/<ten>/source.epub` (chỉ báo cáo) và
+   PDF thì `uv run nori pdf sach.pdf -o books/<ten>/source.epub` trước.
+2. **Khảo sát.** Chạy `uv run nori repair books/<ten>/source.epub` (chỉ báo cáo) và
    `epubcheck books/<ten>/source.epub`. Giải nén: `unzip -q books/<ten>/source.epub -d books/<ten>/work`. Đọc OPF,
    CSS, mục lục và đầu, giữa, cuối của vài chương để hiểu cách sách đánh dấu
    tiêu đề, ngắt cảnh, thơ, thư, chú thích.
@@ -45,7 +45,7 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu của sách. Mở ph
    `--punctuation-fixed`:
 
    ```bash
-   .venv/bin/python -m nori punctuation books/<ten>/work
+   uv run nori punctuation books/<ten>/work
    ```
 
    Cờ đó so hai lần: bỏ qua dấu câu, rồi so chính xác với bản gốc đã qua cùng lệnh
@@ -62,7 +62,7 @@ Một lệnh đóng gói `work/` thành `formatted.epub` rồi so chữ và ản
 chạy EPUBCheck, kiểm bản gốc và chụp trang cỡ Poke 6:
 
 ```bash
-.venv/bin/python -m nori pack books/<ten> <trang> <trang> ...
+uv run nori pack books/<ten> <trang> <trang> ...
 ```
 
 Chọn trang: bìa, mục lục, một đầu chương, một trang có minh họa, và một trang có
@@ -77,7 +77,7 @@ chụp giữa hoặc cuối chương.
 4. **Xem trang:** mở **từng** ảnh trong `books/<ten>/screenshots/` bằng công cụ đọc ảnh. Nhìn
    bốn mép: chữ hay đường gạch có chạy ra ngoài, ảnh và bìa có mất góc không. Rồi nhìn
    tiêu đề có ở giữa, khoảng cách có đều không. Trang bị báo "có thể tràn lề" thì phải
-   giải thích được hoặc sửa. Xem xong thì `.venv/bin/python -m nori mark books/<ten> seen`. Model
+   giải thích được hoặc sửa. Xem xong thì `uv run nori mark books/<ten> seen`. Model
    không xem được ảnh thì ghi "chưa xem trang" và **không được báo xong**.
 
 Có lỗi thì sửa `work/` rồi chạy lại lệnh trên, tới khi mọi mục `ĐẠT`. Riêng so chữ được phép còn
@@ -102,7 +102,7 @@ gốc không đổi), chỗ lệch chữ nào còn lại cũng là phần đư�
   - Tập NN.epub` (truyện một tập vào `Truyện lẻ/`), rồi nối nhật ký vào cuối file
   `NHAT-KY-SUA*.md` của bộ đó. Đích đã có file trùng tên thì hỏi, không ghi đè. Được đồng ý
   thay thì chép bản cũ thành `books/<ten>/previous.epub`, và đọc hết chỗ khác giữa hai bản:
-  `.venv/bin/python -m nori compare books/<ten>/previous.epub books/<ten>/formatted.epub`.
+  `uv run nori compare books/<ten>/previous.epub books/<ten>/formatted.epub`.
 
 Báo cáo cuối gồm: đã đổi gì, kết quả thật của từng phép kiểm tra, đường dẫn ảnh
 chụp, điều còn cần hỏi, điều chưa kiểm tra.

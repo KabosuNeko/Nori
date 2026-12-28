@@ -19,7 +19,7 @@ tự hiện, đọc thẳng file ấy rồi làm theo.
 
 ## Công cụ
 
-Một lối gọi, chạy ở gốc repo: `.venv/bin/python -m nori <lệnh>`. Không có lệnh thì nó in danh sách;
+Một lối gọi, chạy ở gốc repo: `uv run nori <lệnh>`. Không có lệnh thì nó in danh sách;
 `<lệnh> --help` in cách dùng. Mã 0 là đạt, 1 là chưa đạt hoặc còn việc, 2 là gọi sai.
 
 `status books/<tên>` nhìn các file đang có rồi nói bước đã xong và bước kế, dùng khi mở phiên mới.

@@ -119,7 +119,7 @@ def status(argv=None) -> int:
         job = open_folder(folder)
     except FILE_ERRORS as e:
         source = folder / "source.epub"
-        step = f".venv/bin/python -m nori repair {source}" if source.exists() else f"chép sách thành {source}"
+        step = f"uv run nori repair {source}" if source.exists() else f"chép sách thành {source}"
         raise ValueError(f"{e}\nBước kế: {step}") from e
     print(f"{job.book['title'] or folder.name}: nguồn {job.src}, {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ")
     steps = [original_step(folder)]
@@ -180,14 +180,14 @@ def translation_steps(folder: Path, job: Job) -> list:
         ("dịch thử một chương", "" if cached else "cache chưa có chương nào", "bước 4: dịch thử"),
         ("chủ sách duyệt" + (f" ({note})" if note else ""),
          f"{', '.join(edited)} sửa sau khi duyệt" if edited else "" if approved else "chưa có mốc approved",
-         f"bước 5: hỏi lần một; được duyệt thì chạy: .venv/bin/python -m nori mark {folder} approved"),
+         f"bước 5: hỏi lần một; được duyệt thì chạy: uv run nori mark {folder} approved"),
         ("dịch cả cuốn", f"còn {len(missing)} chương: {brief(missing)}" if missing else "", "bước 6: chạy lại lệnh dịch"),
         ("QA từng chương", f"chưa QA chương {brief(unreviewed)}" if unreviewed else "" if cached else "chưa có chương nào", "chạy lại lệnh dịch để QA bổ sung"),
         ("rà xưng hô từng lời thoại", f"{ADDRESS_FILE} chưa có chương {brief(unread)}" if unread else "" if cached else "chưa có chương nào",
-         f"bước 7, mục rà xưng hô: .venv/bin/python -m nori dialogue {folder} <số chương>"),
+         f"bước 7, mục rà xưng hô: uv run nori dialogue {folder} <số chương>"),
         (f"đối chiếu báo cáo ({count} QA HIGH, {lint} lint HIGH)", "" if checked > newest_report and not missing else
          "báo cáo mới hơn mốc reviewed" if checked else "chưa có mốc reviewed",
-         f"bước 7; xong thì chạy: .venv/bin/python -m nori mark {folder} reviewed"),
+         f"bước 7; xong thì chạy: uv run nori mark {folder} reviewed"),
         ("translated.epub mới nhất", "chưa có" if not result.exists() else "cache mới hơn file này" if stale else "",
          "chạy lại lệnh dịch ở bước 6 để dựng lại từ cache"),
         ("format", "" if folder.with_name(folder.name + "-format").is_dir() else f"chưa có {folder.name}-format/", "bước 8"),
@@ -208,9 +208,9 @@ def format_steps(folder: Path) -> list:
         problem = "; ".join(f"{name}: {found}" for name, found in checked["results"].items() if not found.startswith("ĐẠT"))
     seen = marks(folder).get("seen", (0, ""))[0] > (result.stat().st_mtime if result.exists() else 0)
     return [
-        ("đóng gói và kiểm tra", problem, f"sửa work/ rồi chạy: .venv/bin/python -m nori pack {folder} <trang>. Chỉ còn lệch chữ ở chỗ skill cho phép thì đi tiếp"),
+        ("đóng gói và kiểm tra", problem, f"sửa work/ rồi chạy: uv run nori pack {folder} <trang>. Chỉ còn lệch chữ ở chỗ skill cho phép thì đi tiếp"),
         ("xem ảnh chụp trang", "" if seen else "chưa có mốc seen cho bản này",
-         f"mở từng ảnh trong {folder}/screenshots/, rồi chạy: .venv/bin/python -m nori mark {folder} seen"),
+         f"mở từng ảnh trong {folder}/screenshots/, rồi chạy: uv run nori mark {folder} seen"),
     ]
 
 
@@ -227,4 +227,4 @@ def print_cache(job: Job) -> None:
     if unknown:
         print(f"  không rõ cấu hình (cache cũ): chương {brief([job.number(doc) for doc in unknown])}")
     if changed or unknown:
-        print(f"  Muốn dịch lại chương nào: .venv/bin/python -m nori retranslate {job.cache_dir.parent} <số chương>")
+        print(f"  Muốn dịch lại chương nào: uv run nori retranslate {job.cache_dir.parent} <số chương>")

@@ -65,11 +65,11 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 ## Gate
 
 ```bash
-.venv/bin/python -m unittest discover -s tests
+uv run python -m unittest discover -s tests
 ```
 
 ```bash
-.venv/bin/python tests/sample.py en sample_en.epub && .venv/bin/python -m nori translate sample_en.epub --dry-run --out /tmp/test.epub
+uv run python tests/sample.py en sample_en.epub && uv run nori translate sample_en.epub --dry-run --out /tmp/test.epub
 ```
 
 CI chạy thêm EPUBCheck cho sách mẫu, bản dry-run, và bản dịch bằng model giả: đường ghép thẻ chỉ chạy ở
@@ -79,5 +79,5 @@ bản cuối. Sửa `tests/sample.py` thì chạy EPUBCheck trước khi commit.
 CI), rồi tăng `PROMPT_VERSION` nếu request đổi:
 
 ```bash
-.venv/bin/python tests/eval_model.py --provider openrouter --runs 3
+uv run python tests/eval_model.py --provider openrouter --runs 3
 ```

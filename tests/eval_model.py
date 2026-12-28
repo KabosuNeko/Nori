@@ -1,6 +1,6 @@
 """Score a real model on fixed samples: run before and after a model or prompt change.
 
-    .venv/bin/python tests/eval_model.py --provider openrouter --runs 3
+    uv run python tests/eval_model.py --provider openrouter --runs 3
 
 Needs an API key and spends tokens, so it is neither a unit test nor part of CI.
 It measures rule-following (JSON shape, inline tokens, glossary, leftover source

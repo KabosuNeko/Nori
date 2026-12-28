@@ -146,7 +146,7 @@ def main(argv=None) -> int:
             parser.error(f"chương {number} chỉ có {len(parts)} phần")
         for n in range(first, len(parts) + 1):
             if printed and printed + len(parts[n - 1]) > PART:
-                print(f"CÒN NỮA. Phần kế: .venv/bin/python -m nori dialogue {args.folder} {name(numbers[at:], job)}"
+                print(f"CÒN NỮA. Phần kế: uv run nori dialogue {args.folder} {name(numbers[at:], job)}"
                       + (f" --part {n}" if n > 1 else "") + (" --narration" if args.narration else ""))
                 return code
             print(parts[n - 1] + "\n")

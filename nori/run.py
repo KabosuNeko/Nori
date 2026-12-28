@@ -70,7 +70,7 @@ def main(argv=None) -> int:
             folder.mkdir(parents=True, exist_ok=True)
             tempfile.TemporaryFile(dir=folder).close()  # raises now rather than after paying
     except FILE_ERRORS as e:
-        hint = f"\nXem chi tiết: .venv/bin/python -m nori repair {args.input}" if "EPUB" in str(e) else ""
+        hint = f"\nXem chi tiết: uv run nori repair {args.input}" if "EPUB" in str(e) else ""
         raise ValueError(f"{args.input}: {e}\nChưa gọi model.{hint}") from e
     if job.support.files:
         print("Nạp: " + ", ".join(path.name for path in job.support.files))

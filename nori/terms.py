@@ -1,6 +1,6 @@
 """Soi glossary với bản gốc: mục mâu thuẫn, mục không có trong sách, từ lặp nhiều còn thiếu.
 
-    python -m nori terms books/<ten>
+    uv run nori terms books/<ten>
 
 Chỉ là gợi ý để người hoặc agent chọn: có cả từ thường không cần đưa vào glossary.
 """

@@ -1,4 +1,4 @@
-"""python -m nori <lệnh> ...; thêm --help sau mỗi lệnh để xem cách dùng."""
+"""uv run nori <lệnh> ...; thêm --help sau mỗi lệnh để xem cách dùng."""
 import importlib
 import sys
 

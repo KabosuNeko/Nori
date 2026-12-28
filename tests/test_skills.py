@@ -28,9 +28,12 @@ class TestSkills(unittest.TestCase):
 
     def test_every_command_in_the_guides_exists(self):
         guides = [ROOT / "AGENTS.md", ROOT / "README.md", *ROOT.glob("docs/*.md"), *SKILLS.glob("*/*.md")]
+        guides += [ROOT / "tests" / "eval_model.py", *ROOT.glob("nori/*.py")]  # they also tell the agent what to run
         used = {}
         for guide in guides:
-            for name, rest in re.findall(r"(?:-m nori|`nori) ([a-z]+)([^\n`]*)", guide.read_text(encoding="utf-8")):
+            text = guide.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"-m nori|\.venv/bin|pip install", guide)
+            for name, rest in re.findall(r"(?:uv run nori|`nori) ([a-z]+)([^\n`]*)", text):
                 used.setdefault(name, set()).update(re.findall(r"--[a-z-]+", rest))
         self.assertGreater(len(used), 8)
         for name, flags in used.items():

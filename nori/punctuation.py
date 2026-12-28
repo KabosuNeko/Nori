@@ -1,6 +1,6 @@
 """Chuẩn hóa dấu câu trong work/ của sách web hoặc fan dịch, in số chỗ từng loại.
 
-    python -m nori punctuation books/<ten>/work
+    uv run nori punctuation books/<ten>/work
 
 Chỉ đổi kiểu ngoặc kép, dấu lửng và khoảng trắng quanh dấu câu. Không thêm dấu ngoặc
 bị thiếu: các đoạn đó được liệt kê để hỏi. Chạy lại không đổi gì thêm.

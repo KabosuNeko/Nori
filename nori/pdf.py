@@ -1,10 +1,10 @@
 """Chuyển PDF có chữ thành EPUB thô, để format sau.
 
-    python -m nori pdf sach.pdf                  # tạo sach.epub
-    python -m nori pdf sach.pdf -o source.epub
-    python -m nori pdf thu_muc/ -o truyen.epub   # mỗi PDF trong thư mục là một chương
+    uv run nori pdf sach.pdf                  # tạo sach.epub
+    uv run nori pdf sach.pdf -o source.epub
+    uv run nori pdf thu_muc/ -o truyen.epub   # mỗi PDF trong thư mục là một chương
 
-Không ghi đè file đã có. Cần cài thêm: .venv/bin/pip install pymupdf ebooklib
+Không ghi đè file đã có. Cần cài thêm: uv sync --extra pdf
 """
 import argparse
 import collections
@@ -22,7 +22,7 @@ try:
     import pymupdf
     from ebooklib import epub
 except ModuleNotFoundError as e:
-    sys.exit(f"LỖI: thiếu {e.name}. Cài một lần: .venv/bin/pip install pymupdf ebooklib")
+    sys.exit(f"LỖI: thiếu {e.name}. Cài một lần: uv sync --extra pdf")
 
 
 def natural_key(name: str) -> list:
