@@ -6,6 +6,7 @@ import stat
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 from unittest import mock
 
 from sample import make_sample
@@ -16,11 +17,11 @@ from nori import epub, files
 class TestEpubRoundTrip(unittest.TestCase):
     def test_read_write_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
-            samp = os.path.join(tmp, "s.epub")
+            samp = Path(tmp, "s.epub")
             make_sample(samp, "en")
             book = epub.read_epub(samp)
             self.assertEqual(len(book["spine"]), 2)
-            out = os.path.join(tmp, "out.epub")
+            out = Path(tmp, "out.epub")
             epub.write_epub(book, out, {})
             with zipfile.ZipFile(out) as z:
                 self.assertIsNone(z.testzip())
@@ -28,7 +29,7 @@ class TestEpubRoundTrip(unittest.TestCase):
 
     def test_zh_sample_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
-            samp = os.path.join(tmp, "zh.epub")
+            samp = Path(tmp, "zh.epub")
             make_sample(samp, "zh")
             book = epub.read_epub(samp)
             self.assertEqual(len(book["spine"]), 2)
@@ -53,7 +54,7 @@ class TestEpubRoundTrip(unittest.TestCase):
             "<spine><itemref idref='c1'/></spine></package>"
         )
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "space.epub")
+            path = Path(tmp, "space.epub")
             with zipfile.ZipFile(path, "w") as z:
                 z.writestr(
                     zipfile.ZipInfo("mimetype", (1980, 1, 1, 0, 0, 0)),
@@ -82,10 +83,10 @@ class TestWrites(unittest.TestCase):
         os.replace = flaky
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                path = os.path.join(tmp, "out.txt")
+                path = Path(tmp, "out.txt")
                 files.write_text(path, "hello")
-                self.assertEqual(open(path, encoding="utf-8").read(), "hello")
-                self.assertFalse(any(n.startswith(".tmp-") for n in os.listdir(tmp)))
+                self.assertEqual(path.read_text(encoding="utf-8"), "hello")
+                self.assertFalse(any(Path(tmp).glob(".tmp-*")))
         finally:
             os.replace = real_replace
         self.assertEqual(len(calls), 2)
@@ -100,27 +101,27 @@ class TestWrites(unittest.TestCase):
             real_fsync(fd)
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(os, "fsync", fsync):
-            path = os.path.join(tmp, "out.txt")
+            path = Path(tmp, "out.txt")
             with self.assertRaisesRegex(OSError, "disk error"):
                 files.write_text(path, "hello")
-            self.assertEqual(os.listdir(tmp), ["out.txt"])
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
 
     def test_epub_validator_and_atomic_write_reject_broken_book(self):
         with tempfile.TemporaryDirectory() as tmp:
-            samp = os.path.join(tmp, "s.epub")
+            samp = Path(tmp, "s.epub")
             make_sample(samp, "en")
             self.assertEqual(epub.structure_problems(samp), [])
             bad = epub.read_epub(samp)
             del bad["entries"]["OEBPS/chap1.xhtml"]
-            out = os.path.join(tmp, "bad.epub")
+            out = Path(tmp, "bad.epub")
             with self.assertRaises(ValueError):
                 epub.write_epub(bad, out, {})
-            self.assertFalse(os.path.exists(out))
-            self.assertFalse(any(n.startswith(".tmp-epub-") for n in os.listdir(tmp)))
+            self.assertFalse(out.exists())
+            self.assertFalse(any(Path(tmp).glob(".tmp-epub-*")))
 
     def test_not_an_epub_says_what_is_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "a.epub")
+            path = Path(tmp, "a.epub")
             for name, data, reason in (
                 ("x", "", "META-INF/container.xml"),
                 ("META-INF/container.xml", "<a/>", "OPF"),
@@ -141,9 +142,8 @@ class TestWrites(unittest.TestCase):
 
     def test_a_file_that_is_not_a_zip_is_a_value_error(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "a.epub")
-            with open(path, "w") as f:
-                f.write("khong phai zip")
+            path = Path(tmp, "a.epub")
+            path.write_text("khong phai zip")
             with self.assertRaisesRegex(ValueError, "zip"):
                 epub.read_epub(path)
 

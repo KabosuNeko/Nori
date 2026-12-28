@@ -2,11 +2,11 @@
 
 import contextlib
 import io
-import os
 import struct
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 from unittest import mock
 
 from nori import __main__, compare, epub, repair
@@ -52,14 +52,14 @@ class RepairCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.dir = tmp.name
-        self.src = os.path.join(self.dir, "sach.epub")
-        self.out = os.path.join(self.dir, "moi.epub")
+        self.dir = Path(tmp.name)
+        self.src = self.dir / "sach.epub"
+        self.out = self.dir / "moi.epub"
 
     def run_cli(self, *argv):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = __main__.call(repair.main, [self.src, *argv])
+            code = __main__.call(repair.main, [str(a) for a in (self.src, *argv)])
         return code, buf.getvalue()
 
     def apply(self):
@@ -73,39 +73,39 @@ class RepairCase(unittest.TestCase):
             return z.read(name)
 
     def assert_no_output(self):
-        self.assertEqual(os.listdir(self.dir), ["sach.epub"])
+        self.assertEqual(list(self.dir.iterdir()), [self.src])
 
 
 class TestCommandLine(RepairCase):
     def test_report_writes_nothing(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1>", title="")})
-        before = open(self.src, "rb").read()
+        before = self.src.read_bytes()
         code, text = self.run_cli()
         self.assertEqual(code, 0)
         self.assertIn("title", text)
-        self.assertEqual(open(self.src, "rb").read(), before)
+        self.assertEqual(self.src.read_bytes(), before)
         self.assert_no_output()
 
     def test_apply_says_epubcheck_was_not_run_and_keeps_source(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1>", title="")})
-        before = open(self.src, "rb").read()
+        before = self.src.read_bytes()
         self.assertIn("chưa chạy EPUBCheck", self.apply())
-        self.assertEqual(open(self.src, "rb").read(), before)
+        self.assertEqual(self.src.read_bytes(), before)
 
     def test_refuses_source_symlink_existing_and_dangling_out(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1>", title="")})
-        before = open(self.src, "rb").read()
-        link = os.path.join(self.dir, "link.epub")
-        os.symlink(self.src, link)
-        dangling = os.path.join(self.dir, "dangling.epub")
-        os.symlink(os.path.join(self.dir, "khong-co.epub"), dangling)
-        other = os.path.join(self.dir, "co-san.epub")
-        open(other, "wb").write(b"giu nguyen")
+        before = self.src.read_bytes()
+        link = self.dir / "link.epub"
+        link.symlink_to(self.src)
+        dangling = self.dir / "dangling.epub"
+        dangling.symlink_to(self.dir / "khong-co.epub")
+        other = self.dir / "co-san.epub"
+        other.write_bytes(b"giu nguyen")
         for out in (self.src, link, dangling, other):
             code, _text = self.run_cli("--out", out)
             self.assertEqual(code, 1, out)
-        self.assertEqual(open(self.src, "rb").read(), before)
-        self.assertEqual(open(other, "rb").read(), b"giu nguyen")
+        self.assertEqual(self.src.read_bytes(), before)
+        self.assertEqual(other.read_bytes(), b"giu nguyen")
 
     def test_clean_book_has_no_fix_and_writes_nothing(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1><p>Một câu.</p>")})
@@ -116,7 +116,7 @@ class TestCommandLine(RepairCase):
         self.assert_no_output()
 
     def test_unreadable_file_is_an_error(self):
-        open(self.src, "wb").write(b"khong phai zip")
+        self.src.write_bytes(b"khong phai zip")
         code, _text = self.run_cli()
         self.assertEqual(code, 1)
 
@@ -244,7 +244,7 @@ class TestPackaging(RepairCase):
         make_epub(self.src, {"a.xhtml": page("<p>x</p>")}, extra={"Images/i.png": PNG, "OEBPS/../Images/i.png": PNG})
         self.apply()
         self.assertEqual(self.read("Images/i.png"), PNG)
-        os.unlink(self.out)
+        self.out.unlink()
         make_epub(
             self.src, {"a.xhtml": page("<p>x</p>")}, extra={"Images/i.png": PNG, "OEBPS/../Images/i.png": PNG + b"\0"}
         )
@@ -364,7 +364,7 @@ class TestCompare(RepairCase):
         make_epub(self.out, after, **(after_kw or {}))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = __main__.call(compare.main, [self.src, self.out])
+            code = __main__.call(compare.main, [str(self.src), str(self.out)])
         return code, buf.getvalue()
 
     def test_layout_changes_still_match(self):
@@ -438,7 +438,7 @@ class TestCompare(RepairCase):
                 make_epub(self.out, {"a.xhtml": page(f"<p>{after}</p>")})
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
-                    code = __main__.call(compare.main, [self.src, self.out, "--ignore-punctuation"])
+                    code = __main__.call(compare.main, [str(self.src), str(self.out), "--ignore-punctuation"])
                 self.assertEqual(code, expected, buf.getvalue())
 
     def test_reordered_spine_does_not_match(self):

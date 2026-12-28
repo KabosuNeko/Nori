@@ -51,7 +51,7 @@ def mark(argv=None) -> int:
     if not args.folder.is_dir():
         parser.error(f"không có thư mục {args.folder}")
     now = datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")
-    with open(args.folder / MARKS_FILE, "a", encoding="utf-8") as f:
+    with (args.folder / MARKS_FILE).open("a", encoding="utf-8") as f:
         f.write(f"{now}\t{args.name}\t{' '.join(args.note.split())}\n")
     print(f"Đã ghi mốc: {MARKS[args.name]}.")
     return 0

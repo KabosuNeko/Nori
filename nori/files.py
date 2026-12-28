@@ -19,27 +19,24 @@ FILE_ERRORS = (OSError, ValueError, ET.ParseError, zipfile.BadZipFile, zlib.erro
 def refuse_overwrite(out, *inputs) -> None:
     """ValueError when writing `out` would replace one of the inputs, whatever the path looks like."""
     for path in inputs:
-        same = (
-            os.path.samefile(out, path)
-            if os.path.exists(out) and os.path.exists(path)
-            else os.path.realpath(out) == os.path.realpath(path)
-        )
+        out, path = Path(out), Path(path)
+        same = out.samefile(path) if out.exists() and path.exists() else out.resolve() == path.resolve()
         if same:
             raise ValueError(f"{out} sẽ ghi đè file đầu vào {path}; chọn tên khác")
 
 
-def replace(src: str, dst: str) -> None:
+def replace(src, dst) -> None:
     """os.replace that outlasts a scanner holding the file for a moment, then persists the rename."""
     for attempt in range(8):
         try:
-            os.replace(src, dst)
+            Path(src).replace(dst)
             break
         except PermissionError:
             if attempt == 7:
                 raise
             time.sleep(0.05 * (attempt + 1))
     if os.name == "posix":
-        folder = os.open(os.path.dirname(os.path.abspath(dst)), os.O_RDONLY)
+        folder = os.open(Path(dst).absolute().parent, os.O_RDONLY)
         try:
             os.fsync(folder)
         finally:
@@ -47,8 +44,8 @@ def replace(src: str, dst: str) -> None:
 
 
 def write_text(path, text: str) -> None:
-    folder = os.path.dirname(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
+    folder = Path(path).absolute().parent
+    folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -57,8 +54,7 @@ def write_text(path, text: str) -> None:
             os.fsync(f.fileno())
         replace(tmp, path)
     except BaseException:
-        if os.path.exists(tmp):  # gone when only the last fsync failed
-            os.unlink(tmp)
+        Path(tmp).unlink(missing_ok=True)  # gone when only the last fsync failed
         raise
 
 
@@ -69,8 +65,7 @@ def write_json(path, data) -> None:
 def read_json(path, default=None):
     """`default` when the file is missing or not JSON."""
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
+        return json.loads(Path(path).read_text(encoding="utf-8"))
     except OSError, ValueError:
         return default
 

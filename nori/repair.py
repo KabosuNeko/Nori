@@ -5,13 +5,13 @@ from __future__ import annotations
 import argparse
 import collections
 import html
-import os
 import posixpath
 import re
 import struct
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 from bs4 import BeautifulSoup
 
@@ -103,7 +103,7 @@ def image_size(data: bytes) -> tuple | None:
     return None
 
 
-def _fix_paths(path: str, entries: dict, fixes, blockers: list) -> tuple:
+def _fix_paths(path: Path, entries: dict, fixes, blockers: list) -> tuple:
     """Fix mimetype and '..' names; every other structure problem blocks the repair."""
     renames = {}
     for problem in structure_problems(path):
@@ -224,7 +224,7 @@ def _note_page(name: str, data: bytes, in_spine: bool, notes) -> None:
                 notes[label].append(f"{name}: {around}")
 
 
-def inspect_epub(path: str) -> Result:
+def inspect_epub(path: Path) -> Result:
     """Work out every fix and finding for `path` in memory; writes nothing."""
     fixes, notes, blockers = (collections.defaultdict(list), collections.defaultdict(list), [])
     source = read_epub(path)
@@ -267,7 +267,7 @@ def inspect_epub(path: str) -> Result:
     return Result(source, book, renames, fixes, notes, blockers)
 
 
-def print_report(path: str, result: Result) -> None:
+def print_report(path: Path, result: Result) -> None:
     print(f"Sách: {path}")
     for heading, groups in (
         ("SỬA ĐƯỢC (nhóm A)", result.fixes),
@@ -288,30 +288,30 @@ def print_report(path: str, result: Result) -> None:
     print("\nCSS và font: công cụ này không kiểm tra.")
 
 
-def apply_fixes(path: str, result: Result, out: str) -> None:
+def apply_fixes(path: Path, result: Result, out: Path) -> None:
     """Write beside `out`, check what was really written, then move it in place."""
     if result.blockers:
         raise ValueError("sách có lỗi đóng gói không tự sửa được: " + "; ".join(result.blockers))
-    folder = os.path.dirname(os.path.abspath(out))
-    os.makedirs(folder, exist_ok=True)
+    folder = out.absolute().parent
+    folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".repair-", dir=folder) as tmp:
-        written = os.path.join(tmp, "out.epub")
+        written = Path(tmp, "out.epub")
         write_epub(result.book, written, {})
         verify(result.source, read_epub(written), result.renames)
         again = inspect_epub(written).fixes
         if again:
             raise ValueError("chạy lần hai vẫn còn thay đổi: " + "; ".join(again))
-        if os.path.lexists(out):
+        if out.exists(follow_symlinks=False):
             raise ValueError(f"file đã tồn tại: {out}")
         replace(written, out)
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori repair", description="Báo cáo EPUB; có --out thì sửa phần đóng gói.")
-    parser.add_argument("epub")
-    parser.add_argument("--out", help="ghi bản đã sửa ra file mới; không được trùng file đã có")
+    parser.add_argument("epub", type=Path)
+    parser.add_argument("--out", type=Path, help="ghi bản đã sửa ra file mới; không được trùng file đã có")
     args = parser.parse_args(argv)
-    if args.out and os.path.lexists(args.out):
+    if args.out and args.out.exists(follow_symlinks=False):
         raise ValueError(f"file đã tồn tại: {args.out}")
     result = inspect_epub(args.epub)
     print_report(args.epub, result)

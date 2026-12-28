@@ -8,6 +8,7 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 from urllib.parse import unquote
 
 from nori.files import FILE_ERRORS, replace
@@ -186,8 +187,8 @@ def structure_problems(path) -> list:
 
 def write_epub(book: dict, out, changed: dict) -> None:
     """Write beside `out`, check the result, then move it into place."""
-    folder = os.path.dirname(os.path.abspath(out))
-    os.makedirs(folder, exist_ok=True)
+    folder = Path(out).absolute().parent
+    folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-epub-", suffix=".epub", dir=folder)
     os.close(fd)
     try:
@@ -204,6 +205,5 @@ def write_epub(book: dict, out, changed: dict) -> None:
             raise ValueError("gói EPUB hỏng: " + "; ".join(problems))
         replace(tmp, out)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        Path(tmp).unlink(missing_ok=True)
         raise

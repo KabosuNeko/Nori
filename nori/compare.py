@@ -11,6 +11,7 @@ import itertools
 import posixpath
 import re
 from html.parser import HTMLParser
+from pathlib import Path
 
 from bs4.dammit import UnicodeDammit
 
@@ -171,7 +172,7 @@ def shared_start(*texts: str) -> int:
     return sum(1 for _ in alike)
 
 
-def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> dict:
+def compare_epubs(before: Path, after: Path, ignore_punctuation: bool = False) -> dict:
     """Differences in prose, word spacing and images; {} when the books match.
 
     Splitting or joining blocks and pages is layout and passes. Losing a gap
@@ -228,8 +229,8 @@ def print_comparison(found: dict) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori compare", description="So chữ và ảnh của hai bản; mã lỗi 1 nếu lệch.")
-    parser.add_argument("before", metavar="before.epub")
-    parser.add_argument("after", metavar="after.epub")
+    parser.add_argument("before", metavar="before.epub", type=Path)
+    parser.add_argument("after", metavar="after.epub", type=Path)
     parser.add_argument(
         "--ignore-punctuation", action="store_true", help="bỏ qua kiểu ngoặc, dấu lửng và khoảng trắng quanh dấu câu"
     )

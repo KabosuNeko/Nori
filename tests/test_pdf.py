@@ -2,10 +2,10 @@
 
 import contextlib
 import io
-import os
 import tempfile
 import types
 import unittest
+from pathlib import Path
 
 
 class TestPdf2EpubSplit(unittest.TestCase):
@@ -19,13 +19,11 @@ class TestPdf2EpubSplit(unittest.TestCase):
         stubs["ebooklib"].epub = types.ModuleType("epub")
         self._saved = {k: sys.modules.get(k) for k in stubs}
         sys.modules.update(stubs)
-        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self.p2e = importlib.import_module("nori.pdf")
 
     def tearDown(self):
         import sys
 
-        sys.path.pop(0)
         for k, v in self._saved.items():
             if v is None:
                 sys.modules.pop(k, None)
@@ -122,37 +120,33 @@ class TestPdf2EpubSplit(unittest.TestCase):
         mod.Link = lambda *a, **kw: None
 
         def boom(path, book, opts):
-            with open(path, "wb") as f:
-                f.write(b"partial")
+            Path(path).write_bytes(b"partial")
             raise RuntimeError("write failed")
 
         mod.write_epub = boom
         with tempfile.TemporaryDirectory() as tmp:
-            out = os.path.join(tmp, "out.epub")
-            with open(out, "wb") as f:
-                f.write(b"old")
+            out = Path(tmp, "out.epub")
+            out.write_bytes(b"old")
             with self.assertRaises(RuntimeError):
                 self.p2e.build_epub("T", "", [("Ch", ["text"])], None, out)
-            with open(out, "rb") as f:
-                self.assertEqual(f.read(), b"old")
-            self.assertFalse(any(n.startswith(".tmp-epub-") for n in os.listdir(tmp)))
+            self.assertEqual(out.read_bytes(), b"old")
+            self.assertFalse(any(Path(tmp).glob(".tmp-epub-*")))
 
     def test_existing_files_are_never_written_over(self):
         with tempfile.TemporaryDirectory() as tmp:
-            source, book = os.path.join(tmp, "01.pdf"), os.path.join(tmp, "01.epub")
-            os.symlink(source, os.path.join(tmp, "link.pdf"))
+            source, book = Path(tmp, "01.pdf"), Path(tmp, "01.epub")
+            Path(tmp, "link.pdf").symlink_to(source)
             for path in (source, book):
-                with open(path, "w") as f:
-                    f.write("x")
+                path.write_text("x")
             for argv in (
                 [source],
                 [source, "-o", book],
-                [source, "-o", os.path.join(tmp, "link.pdf")],
+                [source, "-o", Path(tmp, "link.pdf")],
                 [tmp, "-o", book],
             ):
                 err = io.StringIO()
                 with self.subTest(argv), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
-                    self.p2e.main(argv)
+                    self.p2e.main([str(a) for a in argv])
                 self.assertEqual(stopped.exception.code, 2)
                 self.assertIn("đã tồn tại", err.getvalue())
 

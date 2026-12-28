@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import itertools
-import os
 from pathlib import Path
 
 from nori.files import read_json, write_json, write_text
@@ -70,7 +69,7 @@ def retire(cache_dir: Path, docs: list) -> Path | None:
         except FileExistsError:
             continue
     for path in files:
-        os.replace(path, target / path.name)
+        path.replace(target / path.name)
     return target
 
 

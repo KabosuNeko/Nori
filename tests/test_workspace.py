@@ -24,8 +24,8 @@ class TestRetire(BookCase):
         for round_ in ("run-1", "run-2"):
             write_text(cache / "a.x.html", round_)
             self.assertEqual(retire(cache, ["a.x"]), self.dir / "old-cache" / round_)
-            self.assertEqual(set(os.listdir(cache)), others)
-        self.assertEqual(set(os.listdir(self.dir / "old-cache" / "run-1")), mine)
+            self.assertEqual({p.name for p in cache.iterdir()}, others)
+        self.assertEqual({p.name for p in (self.dir / "old-cache" / "run-1").iterdir()}, mine)
         self.assertIsNone(retire(cache, ["a.x"]))
 
 
@@ -97,7 +97,7 @@ class TestStatus(FolderCase):
         os.utime(self.folder / "glossary.txt", (later, later))
         self.assertIn("hỏi lần một", self.next_step())
         self.assertIn("cũ: chương 2, đổi glossary", self.shown)
-        with open(self.folder / "source.epub", "ab") as f:
+        with (self.folder / "source.epub").open("ab") as f:
             f.write(b" ")
         self.assertIn("bản gốc đã bị đổi", self.next_step())
 
@@ -195,7 +195,7 @@ class TestRetranslate(FolderCase):
 class TestText(FolderCase):
     def test_files_carry_the_spine_number(self):
         self.assertEqual(self.run_command(workspace.text, self.folder)[0], 0)
-        self.assertEqual(sorted(os.listdir(self.folder / "source-txt")), ["001.txt", "002.txt"])
+        self.assertEqual(sorted(p.name for p in (self.folder / "source-txt").iterdir()), ["001.txt", "002.txt"])
         self.assertIn("He opened the letter", (self.folder / "source-txt" / "002.txt").read_text(encoding="utf-8"))
 
 

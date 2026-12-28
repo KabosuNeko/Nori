@@ -10,11 +10,7 @@ does not judge prose quality: read the printed translations for that.
 
 import argparse
 import collections
-import os
 import re
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from nori import markup, model, translate
 from nori.check import foreign_scripts
