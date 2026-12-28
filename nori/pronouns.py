@@ -19,7 +19,7 @@ from nori.files import write_text
 PRONOUNS = set(
     """tôi tao tớ mình ta mày mi ngươi cậu bạn anh chị em cô chú bác ông bà cháu con cha mẹ bố ba má
     thầy nó hắn y gã ả nàng chàng người ngài quý vị chúng bọn tụi các chủ nhân điện hạ bệ đại tiểu thư trai gái
-    dì cậu mợ thím dượng cụ thần thiếp trẫm khanh huynh đệ tỷ muội tui""".split()
+    dì cậu mợ thím dượng cụ thần thiếp trẫm khanh huynh đệ tỷ muội tui""".split()  # noqa: SIM905  words are easier to read and add to as text
 )
 CLOSING = {"“": "”", "„": "“”", '"': '"', "«": "»", "「": "」", "『": "』"}
 OPENING = re.compile(f"[{''.join(CLOSING)}]")
@@ -70,7 +70,7 @@ def _runs_on(blocks: list, mark: str) -> bool:
 
 def _outside(blocks: list) -> list:
     out = []
-    for text, spans in zip(blocks, speech(blocks)):
+    for text, spans in zip(blocks, speech(blocks), strict=True):
         for start, end in reversed(spans):
             text = text[:start] + "“”" + text[end:]
         out.append(text)
@@ -92,7 +92,7 @@ def problem(before: str, after: str) -> str:
     old_blocks, new_blocks = _blocks(before), _blocks(after)
     if _outside(old_blocks) != _outside(new_blocks):
         return "chữ ngoài ngoặc kép bị đổi"
-    for old, new in zip(old_blocks, new_blocks):
+    for old, new in zip(old_blocks, new_blocks, strict=True):
         if old == new:
             continue
         a, b = (re.findall(r"\w+|[^\w\s]", t) for t in (old, new))

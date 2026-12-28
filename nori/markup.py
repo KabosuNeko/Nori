@@ -121,10 +121,10 @@ def _wrap_orphan_text(soup: BeautifulSoup) -> None:
             return True
         # Structured wrappers that are not block tags themselves (ol, table,
         # figure, tr, ...) also close a run of phrasing content.
-        return node.find(BLOCK_TAGS + ("div",)) is not None
+        return node.find((*BLOCK_TAGS, "div")) is not None
 
     for tag in soup.find_all(_CONTAINER_TAGS):
-        if tag.name == "div" and not tag.find(BLOCK_TAGS + ("div",)):
+        if tag.name == "div" and not tag.find((*BLOCK_TAGS, "div")):
             continue  # leaf div: yielded by the div fallback below
         run = []
         runs = []
@@ -157,7 +157,7 @@ def iter_blocks(soup: BeautifulSoup):
     instead, and then its nested blocks are skipped for the same reason.
     """
     _wrap_orphan_text(soup)
-    blocks = BLOCK_TAGS + ("div",)
+    blocks = (*BLOCK_TAGS, "div")
     covered = set()
     for tag in soup.find_all(blocks):
         if any(id(a) in covered for a in tag.parents):
@@ -404,7 +404,7 @@ def mask_source_markers(text: str) -> str:
 # "<Level Up>" or "<B> rank" in a novel is prose: only a "<" that opens or closes
 # a real lowercase tag may reach the HTML parser, which would drop the rest.
 _LITERAL_LT_RE = re.compile(
-    r"<(?!/?(?:%s)(?:\s[^<>]*=[^<>]*)?\s*/?>)" % "|".join(INLINE_TAGS + ATOMIC_TAGS + BLOCK_TAGS + _CONTAINER_TAGS)
+    rf"<(?!/?(?:{'|'.join(INLINE_TAGS + ATOMIC_TAGS + BLOCK_TAGS + _CONTAINER_TAGS)})(?:\s[^<>]*=[^<>]*)?\s*/?>)"
 )
 
 
@@ -496,7 +496,7 @@ def _split_tag_parts(tag, soup, max_chars: int, max_words: int) -> list:
                     if (acc_w and nw > limit_w) or nc > limit_c:
                         break
                     acc_w, acc_c = nw, nc
-                    take += 1
+                    take += 1  # noqa: SIM113  it also stays 0 when the first word does not fit
                     if _SENT_END_RE.search(wd):
                         best = take
                 if best:

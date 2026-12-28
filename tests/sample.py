@@ -19,7 +19,8 @@ def make_sample(out_path: str, lang_code: str) -> None:
         chapters = [
             (
                 "Chapter One",
-                'It was a dark and stormy night. <i>The wind howled</i> through the pines. She could only whisper: "Don\'t go."',
+                "It was a dark and stormy night. <i>The wind howled</i> through the pines. "
+                'She could only whisper: "Don\'t go."',
             ),
             ("Chapter Two", "He opened the letter with <b>trembling</b> hands and read the first line."),
         ]

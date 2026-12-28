@@ -12,7 +12,7 @@ from nori.pronouns import problem, speech
 
 
 def spoken(*blocks):
-    return [[text[a:b] for a, b in spans] for text, spans in zip(blocks, speech(list(blocks)))]
+    return [[text[a:b] for a, b in spans] for text, spans in zip(blocks, speech(list(blocks)), strict=True)]
 
 
 class TestSpeech(unittest.TestCase):

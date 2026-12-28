@@ -69,7 +69,7 @@ class TestChapter(BookCase):
     def test_unreadable_cache_is_translated_again(self):
         (self.dir / "cache").mkdir()
         (self.dir / "cache" / "c1.html").write_bytes(b"")
-        fake, soup = self.run_page("<p>hello</p>")
+        _, soup = self.run_page("<p>hello</p>")
         self.assertEqual(soup.p.get_text(), "[VI] hello")
         self.assertTrue((self.dir / "cache" / "c1.html").read_text(encoding="utf-8"))
 

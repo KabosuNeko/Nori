@@ -10,8 +10,9 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from nori import epub, punctuation
 from sample import make_sample
+
+from nori import epub, punctuation
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents" / "skills"

@@ -69,10 +69,7 @@ def list_chapter(source: list, translation: list, narration: bool = False) -> tu
         i
         for i, text in enumerate(translation)
         if any(has_pronoun(text[a:b]) for a, b in spans[i])
-        or paired
-        and source_spans[i]
-        and not spans[i]
-        and has_pronoun(text)
+        or (paired and source_spans[i] and not spans[i] and has_pronoun(text))
     ]
     items, slips = {}, {}
     for i in listed:
@@ -83,10 +80,7 @@ def list_chapter(source: list, translation: list, narration: bool = False) -> tu
         ]
         if not spans[i]:
             lines.append("    (bản dịch không có ngoặc kép)")
-        elif not re.search(
-            r"\w",
-            "".join(text[b:c] for b, c in zip([0, *(b for _, b in spans[i])], [*(a for a, _ in spans[i]), len(text)])),
-        ):
+        elif not re.search(r"\w", outside(text, spans[i])):
             near = [tail(translation[i - 1])] if i and i - 1 not in listed else []
             near += [head(translation[i + 1])] if i + 1 < len(translation) and i + 1 not in listed else []
             if near:
@@ -124,6 +118,12 @@ def split(translation: list, spans: list, *shown: dict) -> list:
         size += length
         start = i + 1
     return [*ranges, (first, len(translation))]
+
+
+def outside(text: str, spans: list) -> str:
+    """The text without what is inside quotes."""
+    starts, ends = [0, *(end for _, end in spans)], [*(start for start, _ in spans), len(text)]
+    return "".join(text[start:end] for start, end in zip(starts, ends, strict=True))
 
 
 def show_chapter(number: int, source: list, translation: list, narration: bool) -> list:

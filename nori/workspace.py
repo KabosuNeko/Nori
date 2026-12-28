@@ -33,7 +33,7 @@ def marks(folder: Path) -> dict:
     path = folder / MARKS_FILE
     found = {}
     for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
-        when, name, note = (line.split("\t", 2) + ["", ""])[:3]
+        when, name, note = [*line.split("\t", 2), "", ""][:3]
         found[name] = (datetime.datetime.fromisoformat(when).timestamp(), note)
     return found
 
@@ -133,13 +133,14 @@ def status(argv=None) -> int:
         step = f"uv run nori repair {source}" if source.exists() else f"chép sách thành {source}"
         raise ValueError(f"{e}\nBước kế: {step}") from e
     print(
-        f"{job.book['title'] or folder.name}: nguồn {job.src}, {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ"
+        f"{job.book['title'] or folder.name}: nguồn {job.src}, "
+        f"{len(job.book['spine'])} mục, {len(job.configs)} mục có chữ"
     )
     steps = [original_step(folder)]
     # Many Vietnamese books say "en", so files decide, not the language.
     if any((folder / name).exists() for name in (CACHE, "translated.epub", "context.md", *SUPPORT)):
         steps += translation_steps(folder, job)
-    if (folder / "work").is_dir() or len(steps) == 1 and job.src == "vi":
+    if (folder / "work").is_dir() or (len(steps) == 1 and job.src == "vi"):
         steps += format_steps(folder)
     if len(steps) == 1:
         steps.append(

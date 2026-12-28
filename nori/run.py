@@ -160,7 +160,8 @@ def translate_book(job: Job, source: Path, out: Path, parallel: int, ask_model: 
     print(f"Dịch {source}: {len(job.configs)} chương có chữ, model {job.backend.model}")
     if job.backend.provider == "deepseek" and model.is_deepseek_peak():
         print(
-            "[giá] DeepSeek đang giờ cao điểm, đắt gấp đôi: 08:00-11:00 và 13:00-17:00 giờ Việt Nam, thứ Hai tới thứ Sáu."
+            "[giá] DeepSeek đang giờ cao điểm, đắt gấp đôi: "
+            "08:00-11:00 và 13:00-17:00 giờ Việt Nam, thứ Hai tới thứ Sáu."
         )
     print_outdated(job)
 
@@ -200,7 +201,7 @@ def translate_book(job: Job, source: Path, out: Path, parallel: int, ask_model: 
     write_json(
         job.cache_dir / "manifest.json",
         {
-            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "created": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
             "input": source.name,
             "input_sha256": sha256(source.read_bytes()),
             "output": out.name,

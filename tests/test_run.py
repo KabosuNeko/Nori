@@ -243,7 +243,8 @@ class TestExitCodes(RunCase):
     def test_lint_fails_on_missing_chapters_and_passes_a_clean_book(self):
         make_book(self.book)
         fine = {
-            "chap1": "<h1>Chương Một</h1><p>Đó là một đêm tối và bão. <i>Gió hú</i> qua rặng thông. Cô thì thào: “Đừng đi.”</p>",
+            "chap1": "<h1>Chương Một</h1><p>Đó là một đêm tối và bão. "
+            "<i>Gió hú</i> qua rặng thông. Cô thì thào: “Đừng đi.”</p>",
             "chap2": "<h1>Chương Hai</h1><p>Anh mở lá thư bằng đôi tay <b>run rẩy</b> rồi đọc dòng đầu tiên.</p>",
         }
         for name, body in [(None, ""), *fine.items()]:
@@ -326,7 +327,8 @@ class TestNoWastedCalls(RunCase):
         locked.mkdir()
         locked.chmod(0o500)
         self.addCleanup(locked.chmod, 0o700)
-        for self.out, self.cache in ((locked / "v.epub", self.dir / "c"), (self.dir / "v.epub", locked / "c")):
+        for out, cache in ((locked / "v.epub", self.dir / "c"), (self.dir / "v.epub", locked / "c")):
+            self.out, self.cache = out, cache
             self.assertEqual(self.translate(), 1)
             self.assertIn("LỖI", self.stderr)
             self.assertEqual(self.fake.sent, [])

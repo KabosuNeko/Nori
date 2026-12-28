@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -93,7 +94,7 @@ def _blocks(old: Page, new: Page) -> list:
     for i, text in enumerate(new.blocks):
         source = old.blocks[i] if i < len(old.blocks) else ""
 
-        def add(severity, kind, detail):
+        def add(severity, kind, detail, i=i, source=source, text=text):
             found.append(Finding(severity, kind, f"khối {i + 1}: {detail}", source[:300], text[:300], i))
 
         scripts = foreign_scripts(text)
@@ -185,7 +186,7 @@ def _style(new: Page) -> list:
 
 
 def lint_chapter(
-    source: str, translation: str, src: str = "", glossary: list = (), usual_ratio: float | None = None
+    source: str, translation: str, src: str = "", glossary: Sequence = (), usual_ratio: float | None = None
 ) -> list:
     old, new = Page(source, src), Page(translation, src)
     if not old.text:

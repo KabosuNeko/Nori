@@ -153,11 +153,11 @@ def _retry_blocks(
     )
     sources = [protect_inline(source_blocks[i].decode_contents(), {})[0] for i in damaged]
     answers = translate_chunk(job.backend, system, plain_system, sources)
-    for i, source, answer in zip(damaged, sources, answers):
+    for i, source, answer in zip(damaged, sources, answers, strict=True):
         reason = refuse_answer(source, answer, visible_text(blocks[i].get_text(" ")))
         if reason:
             return f"khối {i + 1}: {reason}"
-    for i, answer in zip(damaged, answers):
+    for i, answer in zip(damaged, answers, strict=True):
         table = {}
         protect_inline(blocks[i].decode_contents(), table)
         rewrite_block(blocks[i], answer.strip(), table)
@@ -234,10 +234,11 @@ def review_parts(texts: list, source_blocks: list, blocks: list) -> tuple:
             f"(bản gốc {len(texts[0])}, bản dịch {len(texts[1])} ký tự)"
         )
     parts = [([], [])]
-    for pair in zip(source_blocks, blocks):
-        if parts[-1][0] and any(len("\n".join([*side, text])) > REVIEW_CHARS for side, text in zip(parts[-1], pair)):
+    for pair in zip(source_blocks, blocks, strict=True):
+        grown = [len("\n".join([*side, text])) for side, text in zip(parts[-1], pair, strict=True)]
+        if parts[-1][0] and max(grown) > REVIEW_CHARS:
             parts.append(([], []))
-        for side, text in zip(parts[-1], pair):
+        for side, text in zip(parts[-1], pair, strict=True):
             side.append(text)
     return [("\n".join(source), "\n".join(translation)) for source, translation in parts], ""
 

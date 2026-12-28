@@ -214,7 +214,7 @@ class TestCost(unittest.TestCase):
             (10, 2, False),
             (11, 7, False),
         ):
-            when = datetime.datetime(2026, 10, day, hour, 30, tzinfo=datetime.timezone.utc).timestamp()
+            when = datetime.datetime(2026, 10, day, hour, 30, tzinfo=datetime.UTC).timestamp()
             self.assertEqual(model.is_deepseek_peak(when), peak, (day, hour))
 
 

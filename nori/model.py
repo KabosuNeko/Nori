@@ -98,8 +98,9 @@ class Backend:
             object.__setattr__(self, "model", PROVIDERS[self.provider].default_model)
 
 
-def load_env(path: Path = Path(__file__).resolve().parents[1] / ".env") -> None:
+def load_env() -> None:
     """KEY=VALUE lines into os.environ; a variable that is already set wins."""
+    path = Path(__file__).resolve().parents[1] / ".env"
     if not path.exists():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -175,7 +176,7 @@ def usage_summary() -> str:
 
 
 def is_deepseek_peak(when: float | None = None) -> bool:
-    now = datetime.datetime.fromtimestamp(time.time() if when is None else when, datetime.timezone.utc)
+    now = datetime.datetime.fromtimestamp(time.time() if when is None else when, datetime.UTC)
     return now.weekday() < 5 and any(start <= now.hour < end for start, end in DEEPSEEK_PEAK_UTC)
 
 

@@ -7,7 +7,7 @@ import bisect
 import collections
 import difflib
 import hashlib
-import os
+import itertools
 import posixpath
 import re
 from html.parser import HTMLParser
@@ -73,7 +73,7 @@ def image_hashes(entries: dict) -> dict:
 
 
 # Tags that do not separate words; anything else counts as a break.
-_INLINE = INLINE_TAGS + ("img", "image", "svg", "wbr", "font")
+_INLINE = (*INLINE_TAGS, "img", "image", "svg", "wbr", "font")
 BREAK = "\x1e"
 
 
@@ -151,7 +151,7 @@ class Prose:
         cut = min(end, start + limit)
         text = "".join(
             ("" if g == "-" else "[nbsp]" if g == "\xa0" else " ") + c
-            for c, g in zip(self.chars[start:cut], self.gaps[start:cut])
+            for c, g in zip(self.chars[start:cut], self.gaps[start:cut], strict=True)
         ).strip()
         return text + ("..." if cut < end else "")
 
@@ -163,6 +163,12 @@ def _sentences(chars: str) -> tuple:
     for part in parts:
         starts.append(starts[-1] + len(part))
     return parts, starts
+
+
+def shared_start(*texts: str) -> int:
+    """How many characters all of them begin with."""
+    alike = itertools.takewhile(lambda same: len(set(same)) == 1, zip(*texts, strict=False))
+    return sum(1 for _ in alike)
 
 
 def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> dict:
@@ -180,9 +186,9 @@ def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> 
         i, i2, j, j2 = a_starts[i], a_starts[i2], b_starts[j], b_starts[j2]
         if op != "equal":
             # Narrow to the characters that differ, then show some context.
-            same = len(os.path.commonprefix([a.chars[i:i2], b.chars[j:j2]]))
+            same = shared_start(a.chars[i:i2], b.chars[j:j2])
             i, j = i + same, j + same
-            same = len(os.path.commonprefix([a.chars[i:i2][::-1], b.chars[j:j2][::-1]]))
+            same = shared_start(a.chars[i:i2][::-1], b.chars[j:j2][::-1])
             i2, j2 = i2 - same, j2 - same
             label = "chữ thêm vào" if i == i2 else "chữ bị mất" if j == j2 else "chữ bị đổi"
             found[label].append(
@@ -190,7 +196,7 @@ def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> 
                 f"\n        sau:   {b.excerpt(j - 20, j2 + 20)}"
             )
             continue
-        for k, (old, new) in enumerate(zip(a.gaps[i:i2], b.gaps[j:j2])):
+        for k, (old, new) in enumerate(zip(a.gaps[i:i2], b.gaps[j:j2], strict=True)):
             if ignore_punctuation and not (
                 (old == "-") != (new == "-") and k and b.chars[j + k].isalnum() and b.chars[j + k - 1].isalnum()
             ):

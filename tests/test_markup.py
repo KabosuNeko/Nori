@@ -20,8 +20,8 @@ class TestInlineStyles(unittest.TestCase):
     def test_italic_and_bold_spans_become_tags(self):
         changed, out = self.run_on(
             '<p><span style=" font-size: 1em;">I paid for </span><span style=" font-style: italic; font-size: 1em;">it'
-            '</span><span style="font-size: 1em;">.</span></p><p><span style="font-weight: 700">Hi <span style="font-style:'
-            'oblique">you</span></span></p>'
+            '</span><span style="font-size: 1em;">.</span></p><p><span style="font-weight: 700">Hi '
+            '<span style="font-style:oblique">you</span></span></p>'
         )
         self.assertEqual(changed, 1)
         self.assertIn("<p>I paid for <i>it</i>.</p><p><b>Hi <i>you</i></b></p>", out)
@@ -84,7 +84,7 @@ class TestInlineProtect(unittest.TestCase):
         self.assertEqual(node.get("title"), 'A [note] "q"')
 
     def test_unbalanced_falls_back(self):
-        restored, ok = markup.restore_sentinels("[[i]]only open")
+        _, ok = markup.restore_sentinels("[[i]]only open")
         self.assertFalse(ok)
 
 

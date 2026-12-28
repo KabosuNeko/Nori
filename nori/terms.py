@@ -7,6 +7,7 @@ Chỉ là gợi ý để người hoặc agent chọn: có cả từ thường k
 
 import argparse
 import collections
+import itertools
 import re
 from pathlib import Path
 
@@ -25,7 +26,7 @@ STOP = set(
     something anything nothing everything someone anyone everyone still even back down then also other another
     first last most little same right left going gonna said asked didn don doesn wasn couldn wouldn isn won it's
     every never always away around own off got yes yeah okay thing things look looked seemed made went came told
-    thought knew felt face eyes hand hands head voice mind day days people man men woman girl boy""".split()
+    thought knew felt face eyes hand hands head voice mind day days people man men woman girl boy""".split()  # noqa: SIM905  words are easier to read and add to as text
 )
 CJK_TERM = re.compile(r"[\u30a1-\u30fa\u30fc]{3,}|[\u4e00-\u9fff]{2,6}")
 
@@ -74,7 +75,7 @@ def main(argv=None) -> int:
         parts = run.split(" ")
         pairs.update(
             f"{a} {b}"
-            for a, b in zip(parts, parts[1:])
+            for a, b in itertools.pairwise(parts)
             if len(a) > 3 and len(b) > 3 and a not in STOP and b not in STOP
         )
     pairs.update(CJK_TERM.findall(bare))

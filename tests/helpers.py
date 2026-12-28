@@ -78,7 +78,7 @@ class BookCase(unittest.TestCase):
         names = [f"c{i}" for i in range(1, len(pages) + 1)]
         support = Support(parse_glossary(glossary), parse_cast(cast), instructions, glossary)
         return Job(
-            {"spine": names, "entries": {n: p.encode() for n, p in zip(names, pages)}},
+            {"spine": names, "entries": {n: p.encode() for n, p in zip(names, pages, strict=True)}},
             Backend(),
             src,
             support,

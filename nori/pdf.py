@@ -17,6 +17,7 @@ import sys
 import tempfile
 import uuid
 
+from nori.compare import shared_start
 from nori.files import replace
 
 try:
@@ -74,10 +75,10 @@ def common_suffix(names: list) -> str:
     if len(names) < 2:
         return ""
     rev = [n[::-1] for n in names]
-    suffix = os.path.commonprefix(rev)[::-1].strip(" _-–")
+    suffix = rev[0][: shared_start(*rev)][::-1].strip(" _-–")
     if suffix and _valid_series_label(suffix):
         return suffix
-    prefix = os.path.commonprefix(names)
+    prefix = names[0][: shared_start(*names)]
     prefix = re.sub(r"[\s_\-–]*\d+\s*$", "", prefix).strip(" _-–")
     return prefix if _valid_series_label(prefix) else ""
 
@@ -165,14 +166,16 @@ def strip_repeated_lines(pages: list) -> list:
 
     split = [text.splitlines() for text in pages]
     edges = [edge_rows(lines) for lines in split]
-    counts = collections.Counter(ln for lines, rows in zip(split, edges) for ln in {lines[i] for i in rows})
+    counts = collections.Counter()
+    for lines, rows in zip(split, edges, strict=True):
+        counts.update({lines[i] for i in rows})
     threshold = max(2, int(len(pages) * 0.3))
     repeated = {line for line, n in counts.items() if n >= threshold}
     if not repeated:
         return pages
     return [
         "\n".join(ln for i, ln in enumerate(lines) if i not in rows or ln not in repeated)
-        for lines, rows in zip(split, edges)
+        for lines, rows in zip(split, edges, strict=True)
     ]
 
 
@@ -309,7 +312,7 @@ def convert_batch(directory: str, out_path: str) -> None:
     title = suffix if len(suffix) >= 4 else first_meta["title"]
 
     chapters = []
-    for pdf_path, stem in zip(pdfs, stems):
+    for pdf_path, stem in zip(pdfs, stems, strict=True):
         pages = [p for p in strip_repeated_lines(extract_pages(pdf_path)) if p]
         if not pages:
             print(f"CẢNH BÁO: bỏ qua '{os.path.basename(pdf_path)}' (không có văn bản, cần OCR)")

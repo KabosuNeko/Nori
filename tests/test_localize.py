@@ -74,7 +74,8 @@ class TestBook(BookCase):
         return epub.read_epub(self.dir / "a.epub")
 
     NCX = (
-        f'<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><docTitle><text>EXP Is Golden: Volume 1</text></docTitle><navMap>'
+        '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">'
+        "<docTitle><text>EXP Is Golden: Volume 1</text></docTitle><navMap>"
         + "".join(
             f"<navPoint><navLabel><text>{t}</text></navLabel></navPoint>"
             for t in ("Cover", "Chapter 1: Leah", "Chapter 1.5: Tea", "Copyright")
@@ -111,7 +112,9 @@ class TestBook(BookCase):
         self.assertTrue(err.write.called)
 
     def test_vertical_book_becomes_horizontal_once(self):
-        rtl = lambda text: text.replace("<spine>", '<spine page-progression-direction="rtl">')
+        def rtl(text):
+            return text.replace("<spine>", '<spine page-progression-direction="rtl">')
+
         vertical = b"html { writing-mode: vertical-rl; }"
         for extra, opf, changed in (
             ({"OEBPS/style.css": vertical}, rtl, True),

@@ -101,7 +101,8 @@ def _xml(root) -> bytes:
 
 
 def _make_horizontal(book: dict) -> None:
-    """shortcut: a vertical book without any stylesheet keeps its inline styles; add a <style> to each page if one turns up."""
+    """shortcut: a vertical book without any stylesheet keeps its inline styles; add a <style> to each page
+    if one turns up."""
     for name, data in book["entries"].items():
         if name.lower().endswith(".css") and VERTICAL_CSS_MARKER.encode() not in data:
             book["entries"][name] = data.rstrip() + b"\n" + VERTICAL_CSS.encode()
@@ -156,7 +157,7 @@ def _toc_labels(book: dict, translated: dict) -> dict:
                 for page in (book["entries"][name], translated[name])
             )
             if before and len(before) == len(after):
-                return dict(zip(before, after))
+                return dict(zip(before, after, strict=True))
     return {}
 
 

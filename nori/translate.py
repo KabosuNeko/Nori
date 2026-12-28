@@ -194,9 +194,10 @@ def parse_answer(answer: str, sources: list) -> list | None:
         }
         items = [by_id.get(i) for i in range(len(sources))]
     # A blank answer for a real source would erase the paragraph.
-    if all(isinstance(item, str) and (item.strip() or not source.strip()) for item, source in zip(items, sources)):
-        return items
-    return None
+    for item, source in zip(items, sources, strict=True):
+        if not isinstance(item, str) or (source.strip() and not item.strip()):
+            return None
+    return items
 
 
 def request_text(sources: list, notes: str = "") -> str:
@@ -322,7 +323,7 @@ def prepare(job: Job, doc: str) -> tuple:
     rules = job.support.cast.full(job.number(doc))
     chapter_rules = job.support.cast.chapter_rules(job.number(doc))
     chunks, tail = [], ""
-    for i, (group, text) in enumerate(zip(groups, texts)):
+    for i, (group, text) in enumerate(zip(groups, texts, strict=True)):
         hint = cast_hint(rules, text)
         sources, tables, plain = [], [], []
         for block in group:
@@ -383,7 +384,8 @@ def translate_image_text(job: Job, soup, system: str, plain_system: str) -> None
     if found:
         sources = [text for _, _, text in found]
         notes = chunk_notes("", glossary_notes(job.support.glossary, " ".join(sources)))
-        for (image, name, _), text in zip(found, translate_chunk(job.backend, system, plain_system, sources, notes)):
+        translated = translate_chunk(job.backend, system, plain_system, sources, notes)
+        for (image, name, _), text in zip(found, translated, strict=True):
             image[name] = text.strip()
 
 
@@ -410,7 +412,7 @@ def translate_source(job: Job, doc: str, problems: str = "") -> str | None:
     tail = ""
     for chunk in chunks:
         translations = translate_chunk(job.backend, system, plain_system, chunk.sources, chunk.notes, tail)
-        for block, text, table in zip(chunk.blocks, translations, chunk.tables):
+        for block, text, table in zip(chunk.blocks, translations, chunk.tables, strict=True):
             rewrite_block(block, text, table)
         tail = translated_tail(translations)
     rejoin_split_blocks(soup)

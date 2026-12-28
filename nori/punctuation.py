@@ -39,10 +39,7 @@ class Text:
         return "".join(c for c, _ in self.chars)
 
     def replace(self, start, end, new):
-        if start < len(self.chars):
-            owner = self.chars[start][1]
-        else:
-            owner = len(self.nodes) - 1
+        owner = self.chars[start][1] if start < len(self.chars) else len(self.nodes) - 1
         self.chars[start:end] = [(c, owner) for c in new]
 
     def save(self):
