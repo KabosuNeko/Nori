@@ -53,7 +53,8 @@ def write_text(path, text: str) -> None:
             os.fsync(f.fileno())
         replace(tmp, path)
     except BaseException:
-        os.unlink(tmp)
+        if os.path.exists(tmp):  # gone when only the last fsync failed
+            os.unlink(tmp)
         raise
 
 

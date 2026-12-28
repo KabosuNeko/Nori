@@ -263,7 +263,8 @@ def build_epub(title: str, author: str, chapters, cover: bytes | None, out_path:
         epub.write_epub(tmp, book, {})
         replace(tmp, out_path)
     except BaseException:
-        os.unlink(tmp)
+        if os.path.exists(tmp):
+            os.unlink(tmp)
         raise
 
 

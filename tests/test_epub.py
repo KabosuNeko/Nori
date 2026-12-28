@@ -1,8 +1,11 @@
 """Reading and writing the package."""
+import errno
 import os
+import stat
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 from sample import make_sample
 
@@ -80,6 +83,20 @@ class TestWrites(unittest.TestCase):
         finally:
             os.replace = real_replace
         self.assertEqual(len(calls), 2)
+
+    def test_a_disk_error_after_the_rename_is_the_error_reported(self):
+        """Removing the temporary file, already renamed, used to raise FileNotFoundError over it."""
+        real_fsync = os.fsync
+
+        def fsync(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EIO, "disk error")
+            real_fsync(fd)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(os, "fsync", fsync):
+            path = os.path.join(tmp, "out.txt")
+            with self.assertRaisesRegex(OSError, "disk error"):
+                files.write_text(path, "hello")
+            self.assertEqual(os.listdir(tmp), ["out.txt"])
 
     def test_epub_validator_and_atomic_write_reject_broken_book(self):
         with tempfile.TemporaryDirectory() as tmp:
