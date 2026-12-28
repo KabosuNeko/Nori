@@ -46,9 +46,8 @@ from bs4.element import CData, PreformattedString
 PROVIDERS = ("openrouter", "deepseek")
 DEFAULT_PROVIDER = "openrouter"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 # Default model: current V4.1 build; accepts every sampling param we send and
-# is the cheapest good one measured. Compare alternatives with live prices: --list-models.
+# is the cheapest good one measured. Live prices: https://openrouter.ai/api/v1/models.
 DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash"
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 # Official DeepSeek API: "deepseek-flash" is the current name (DeepSeek-V4.1-
@@ -2895,10 +2894,6 @@ def main():
     p.add_argument("--dry-run", action="store_true", help="parse and rebuild EPUB without translating")
     p.add_argument("--self-test", action="store_true", help="run internal checks and exit")
     p.add_argument("--make-sample", choices=["en", "ja", "zh"], help="write a small sample EPUB for testing")
-    p.add_argument("--list-models", nargs="?", const="", default=None, metavar="PATTERN",
-                   help="print OpenRouter models (newest first, no API key needed); optional substring filter, e.g. --list-models deepseek")
-    p.add_argument("--list-sort", choices=["new", "cheap"], default="new",
-                   help="--list-models ordering: newest release (default) or cheapest output first")
     p.add_argument("--no-relax-css", action="store_true",
                    help="keep the original publisher CSS untouched (default: append the reading layout CSS)")
     p.add_argument("--apply-css", action="store_true",
@@ -2926,10 +2921,6 @@ def main():
 
     if args.self_test:
         sys.exit(run_self_test())
-
-    if args.list_models is not None:
-        list_models(args.list_models, args.list_sort)
-        return
 
     if args.make_sample:
         out = f"sample_{args.make_sample}.epub"
@@ -3614,47 +3605,6 @@ def audit_glossary(book: dict, cache_dir: str | None, glossary_text: str) -> lis
             if missing:
                 lines.append(f"MISSING\t{entry['source']}\t{entry['target']}\tchapters {','.join(map(str, missing))}")
     return lines
-
-
-def list_models(pattern: str = "", sort: str = "new", limit: int = 25) -> None:
-    """Print OpenRouter models so the model choice is made from live prices.
-
-    Public endpoint (no API key needed). sort="new" lists the newest releases
-    first, sort="cheap" the cheapest output first — output tokens are what a
-    translation actually pays for.
-    """
-    with urllib.request.urlopen(OPENROUTER_MODELS_URL, timeout=60) as resp:
-        data = json.loads(resp.read().decode()).get("data") or []
-    batch = {m["id"] for m in data if m["id"].endswith(":batch")}
-    rows = []
-    for m in data:
-        model_id = m.get("id") or ""
-        if pattern and pattern.lower() not in model_id.lower():
-            continue
-        pricing = m.get("pricing") or {}
-
-        def per_million(key: str) -> float:
-            try:
-                return float(pricing.get(key) or 0) * 1_000_000
-            except (TypeError, ValueError):
-                return 0.0
-
-        price_in, price_out = per_million("prompt"), per_million("completion")
-        # Negative prices are OpenRouter's marker for dynamic-pricing routers
-        # (openrouter/auto, ...), not real per-token rates.
-        if price_in < 0 or price_out < 0:
-            continue
-        rows.append((m.get("created") or 0, model_id, price_in, price_out,
-                     m.get("context_length") or 0,
-                     model_id in batch or model_id + ":batch" in batch))
-    rows.sort(key=(lambda r: r[3]) if sort == "cheap" else (lambda r: r[0]), reverse=sort != "cheap")
-    if not rows:
-        print(f"no model matches {pattern!r}")
-        return
-    print(f"{'model':46} {'in $/M':>8} {'out $/M':>8} {'ctx':>7}  batch")
-    for _created, model_id, price_in, price_out, ctx, has_batch in rows[:limit]:
-        print(f"{model_id:46} {price_in:8.3f} {price_out:8.3f} {ctx // 1000:6}K  "
-              f"{'yes' if has_batch else '-'}")
 
 
 SIDECAR_KINDS = ("cast", "glossary", "instructions")

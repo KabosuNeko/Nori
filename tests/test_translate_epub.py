@@ -991,60 +991,6 @@ class TestVerticalLayoutNormalization(unittest.TestCase):
         self.assertIn(te.VERTICAL_CSS_MARKER, book["entries"]["OEBPS/a.css"].decode())
 
 
-class TestListModels(unittest.TestCase):
-    """--list-models reads the public catalogue so the model pick comes from
-    live prices; output price decides the bill, so 'cheap' sorts on it."""
-
-    PAYLOAD = {"data": [
-        {"id": "a/newest", "created": 300, "context_length": 1000,
-         "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
-        {"id": "b/mid:batch", "created": 200, "context_length": 2000,
-         "pricing": {"prompt": "0.0000005", "completion": "0.0000002"}},
-        {"id": "b/mid", "created": 200, "context_length": 2000,
-         "pricing": {"prompt": "0.000001", "completion": "0.0000004"}},
-        {"id": "openrouter/auto", "created": 100, "context_length": 2000,
-         "pricing": {"prompt": "-1000000", "completion": "-1000000"}},
-    ]}
-
-    def _run(self, pattern="", sort="new"):
-        class FakeResp:
-            def __enter__(self_inner):
-                return self_inner
-
-            def __exit__(self_inner, *a):
-                return False
-
-            def read(self_inner):
-                return json.dumps(self.PAYLOAD).encode()
-
-        old = te.urllib.request.urlopen
-        te.urllib.request.urlopen = lambda *a, **k: FakeResp()
-        out = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out):
-                te.list_models(pattern, sort)
-        finally:
-            te.urllib.request.urlopen = old
-        return out.getvalue()
-
-    def test_newest_first_and_batch_flag(self):
-        out = self._run()
-        lines = out.strip().splitlines()
-        self.assertTrue(lines[1].startswith("a/newest"))
-        self.assertIn("b/mid ", out)                  # base model marked batch-capable
-        self.assertIn("yes", out)
-        self.assertNotIn("openrouter/auto", out)      # dynamic-pricing router skipped
-
-    def test_cheapest_sorts_on_output_price(self):
-        out = self._run(sort="cheap")
-        self.assertEqual([ln.split()[0] for ln in out.strip().splitlines()[1:]],
-                         ["b/mid:batch", "b/mid", "a/newest"])
-
-    def test_pattern_filter_and_no_match(self):
-        self.assertNotIn("a/newest", self._run(pattern="b/"))
-        self.assertIn("no model matches", self._run(pattern="zzz"))
-
-
 class TestSidecarFiles(unittest.TestCase):
     """cast/glossary/instructions beside the EPUB are picked up automatically,
     so a series does not need three flags on every run."""
