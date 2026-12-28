@@ -994,12 +994,11 @@ class TestQaUnreadableReport(unittest.TestCase):
             with self.subTest(answer), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(te, "translate", return_value=answer):
                 args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=True)
-                html, _note, err = te.qa_and_fix_chapter(book, "c1.xhtml", "<p>Mot.</p>", args,
+                html, _note, err = te.review_chapter(book, "c1.xhtml", "<p>Mot.</p>", args,
                                                          "", "", "", "")
                 self.assertEqual(html, "<p>Mot.</p>")
                 self.assertEqual(err is None, readable)
                 self.assertEqual(os.path.exists(os.path.join(tmp, "c1.xhtml.qa.json")), readable)
-                self.assertEqual(te._chapter_qa_blocked(tmp, "c1.xhtml"), not readable)
 
 
 class TestFixCandidateGuard(unittest.TestCase):
@@ -1302,8 +1301,8 @@ class TestBatchBookFlow(unittest.TestCase):
         def no_batch(*_a, **_k):
             raise AssertionError("nothing to translate: batch must not be submitted")
 
-        old_qa, old_submit, old_wait = te.qa_and_fix_chapter, te.batch_submit, te.batch_wait
-        te.qa_and_fix_chapter, te.batch_submit, te.batch_wait = fake_qa, no_batch, no_batch
+        old_qa, old_submit, old_wait = te.review_chapter, te.batch_submit, te.batch_wait
+        te.review_chapter, te.batch_submit, te.batch_wait = fake_qa, no_batch, no_batch
         book = {"entries": {"OEBPS/c1.xhtml": b"<html><body><p>One.</p></body></html>"},
                 "spine": ["OEBPS/c1.xhtml"], "opf_name": "OEBPS/content.opf", "lang": "en"}
         with tempfile.TemporaryDirectory() as tmp:
@@ -1313,7 +1312,7 @@ class TestBatchBookFlow(unittest.TestCase):
             try:
                 changed = te.translate_book_batch(book, args, "", [], [], [], "")
             finally:
-                te.qa_and_fix_chapter, te.batch_submit, te.batch_wait = old_qa, old_submit, old_wait
+                te.review_chapter, te.batch_submit, te.batch_wait = old_qa, old_submit, old_wait
         self.assertEqual(calls, ["OEBPS/c1.xhtml"])
         self.assertIn("One.", changed["OEBPS/c1.xhtml"].decode())
 
@@ -1816,26 +1815,6 @@ class TestAuditFixes(unittest.TestCase):
         sent = self._sent('<html><body><p>\u300c\u3084\u3042\u300d</p></body></html>', hint)
         self.assertIn("Hank", sent[0])
 
-    def test_qa_fix_keeps_the_reviewed_version(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            old_tr, old_qa = te.translate, te.qa_review_document
-            te.translate = _echo_translate([])
-            te.qa_review_document = lambda *a, **k: json.dumps(
-                {"errors": [{"severity": "HIGH", "type": "MISTRANSLATION",
-                             "src": "hello", "dst": "v1", "detail": "wrong"}]})
-            try:
-                book = {"entries": {"c.xhtml": b"<html><body><p>hello</p></body></html>"}}
-                args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=True)
-                html, note, err = te.qa_and_fix_chapter(book, "c.xhtml", "<p>v1</p>", args,
-                                                        "", "", "", "")
-            finally:
-                te.translate, te.qa_review_document = old_tr, old_qa
-            self.assertIsNone(err)
-            self.assertIn("fixed 1 HIGH", note)
-            with open(os.path.join(tmp, "c.xhtml.pre-fix.html"), encoding="utf-8") as f:
-                self.assertEqual(f.read(), "<p>v1</p>")
-
-
 class TestPdf2EpubSplit(unittest.TestCase):
     """pdf2epub's bookmark split, with its PDF/EPUB deps stubbed (not in CI)."""
 
@@ -2066,30 +2045,8 @@ class TestQaEvidence(unittest.TestCase):
              "src": "invented source", "dst": "Xin chào thế giới",
              "detail": "fake"},
         ]})
-        high = te.qa_high_errors(report, "hello, world!", "Xin chào thế giới")
-        self.assertEqual(len(high), 1)
-        self.assertEqual(high[0]["type"], "MISTRANSLATION")
-
-    def test_unverified_finding_does_not_trigger_fix(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            old_tr, old_qa = te.translate, te.qa_review_document
-            called = []
-            te.translate = _echo_translate(called)
-            te.qa_review_document = lambda *a, **k: json.dumps(
-                {"errors": [{"severity": "HIGH", "type": "MISTRANSLATION",
-                             "src": "not in chapter", "dst": "v1", "detail": "fake"}]})
-            try:
-                book = {"entries": {"c.xhtml": b"<html><body><p>hello</p></body></html>"}}
-                args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=True)
-                html, note, err = te.qa_and_fix_chapter(book, "c.xhtml", "<p>v1</p>", args,
-                                                        "", "", "", "")
-            finally:
-                te.translate, te.qa_review_document = old_tr, old_qa
-            self.assertIsNone(err)
-            self.assertIn("skipped 1 unverified HIGH", note)
-            self.assertNotIn("fixed", note)
-            self.assertTrue(html == "<p>v1</p>")
-            self.assertFalse(os.path.exists(os.path.join(tmp, "c.xhtml.pre-fix.html")))
+        self.assertEqual([te.quote_found(f, "hello, world!", "Xin chào thế giới") for f in te.qa_high_errors(report)],
+                         [True, False])
 
     def test_prompts_include_address_and_quote_rules(self):
         prompt = te.system_prompt("en", "vi", "", "", False)
@@ -2561,15 +2518,11 @@ class TestFuriganaEvidence(unittest.TestCase):
                                          "src": "漢字を読む。", "dst": "Đọc sai.", "detail": "x"}]})
         html = "<p><ruby>漢字<rt>かんじ</rt></ruby>を読む。</p>"
         book = {"entries": {"c.xhtml": html.encode()}}
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(te, "qa_review_document", return_value=report), \
-                mock.patch.object(te, "translate", return_value='{"t": ["Đọc chữ Hán."]}'):
-            out, note, _err = te.qa_and_fix_chapter(
-                book, "c.xhtml", "<p>Đọc sai.</p>",
-                _doc_args(src="ja", cache_dir=tmp, no_cache=False, qa_chapter=True),
-                "", "", "", "")
-        self.assertIn("fixed 1 HIGH (1 block(s))", note)
-        self.assertEqual(out, "<p>Đọc chữ Hán.</p>")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(te, "qa_review_document", return_value=report):
+            te.review_chapter(book, "c.xhtml", "<p>Đọc sai.</p>",
+                              _doc_args(src="ja", cache_dir=tmp, no_cache=False, qa_chapter=True), "", "", "", "")
+            saved = te._read_json(os.path.join(tmp, "c.xhtml.qa.json"))
+        self.assertTrue(saved["errors"][0]["quote_found"])
 
 
 class TestBuildGlossary(unittest.TestCase):
@@ -2650,109 +2603,15 @@ class TestLintFurigana(unittest.TestCase):
 
 
 class TestQaBlockFix(unittest.TestCase):
-    def test_block_fix_only_sends_and_changes_affected_block(self):
-        src = ("<html><body><p>First line.</p><p>Wrong second.</p>"
-               "<p>Third line.</p></body></html>")
-        old = "<p>Dòng một.</p><p>Sai dòng hai.</p><p>Dòng ba.</p>"
-        seen = []
-
-        def fake(model, system, user, temperature, max_tokens, timeout,
-                 json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0):
-            req = json.loads(user)
-            seen.append(req)
-            return json.dumps({"t": ["Đúng dòng hai."]})
-
-        old_tr, old_qa = te.translate, te.qa_review_document
-        te.translate = fake
-        te.qa_review_document = lambda *a, **k: json.dumps({"errors": [
-            {"severity": "HIGH", "type": "MISTRANSLATION",
-             "src": "Wrong second.", "dst": "Sai dòng hai.", "detail": "wrong"}]})
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                te._atomic_write_text(te._doc_cache_path(tmp, "c.xhtml"), old)
-                args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=True)
-                book = {"entries": {"c.xhtml": src.encode()}}
-                html, note, err = te.qa_and_fix_chapter(
-                    book, "c.xhtml", old, args, "", "", "", "")
-                self.assertIsNone(err)
-                self.assertEqual(len(seen), 1)
-                self.assertEqual(seen[0]["b"], ["Wrong second."])
-                self.assertIn("Đúng dòng hai.", html)
-                self.assertIn("Dòng một.", html)
-                self.assertIn("Dòng ba.", html)
-                self.assertIn("fixed 1 HIGH (1 block(s))", note)
-                self.assertEqual(
-                    open(os.path.join(tmp, "c.xhtml.pre-fix.html"), encoding="utf-8").read(), old)
-                state = te._read_json(os.path.join(tmp, "c.xhtml.qa_state.json"), {})
-                self.assertEqual(state["open_high"], 0)
-                self.assertTrue(state["fixed"])
-        finally:
-            te.translate, te.qa_review_document = old_tr, old_qa
-
     def test_block_fix_rejects_broken_placeholder_and_keeps_old(self):
-        src = '<html><body><p>Look <img src="a.jpg"/> here.</p></body></html>'
-        old = '<p>Nhìn <img src="a.jpg"/> đây.</p>'
-
-        def fake(model, system, user, temperature, max_tokens, timeout,
-                 json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0):
-            return json.dumps({"t": ["Nhìn mất ảnh rồi."]})
-
-        old_tr, old_qa = te.translate, te.qa_review_document
-        te.translate = fake
-        te.qa_review_document = lambda *a, **k: json.dumps({"errors": [
-            {"severity": "HIGH", "type": "MISTRANSLATION",
-             "src": "Look", "dst": "Nhìn", "detail": "wrong"}]})
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                te._atomic_write_text(te._doc_cache_path(tmp, "c.xhtml"), old)
-                args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=True)
-                book = {"entries": {"c.xhtml": src.encode()}}
-                html, note, err = te.qa_and_fix_chapter(
-                    book, "c.xhtml", old, args, "", "", "", "")
-                self.assertIsNone(err)
-                self.assertEqual(html, old)
-                self.assertIn("fix rejected", note)
-                self.assertEqual(
-                    open(te._doc_cache_path(tmp, "c.xhtml"), encoding="utf-8").read(), old)
-                state = te._read_json(os.path.join(tmp, "c.xhtml.qa_state.json"), {})
-                self.assertEqual(state["open_high"], 1)
-                self.assertFalse(state["fixed"])
-        finally:
-            te.translate, te.qa_review_document = old_tr, old_qa
-
-    def test_unmapped_finding_falls_back_to_guarded_chapter_fix(self):
-        src = "<html><body><p>First sentence.</p><p>Second sentence.</p></body></html>"
-        old = "<p>Câu một.</p><p>Câu hai.</p>"
-        seen = []
-
-        def fake(model, system, user, temperature, max_tokens, timeout,
-                 json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0):
-            req = json.loads(user)
-            seen.append(req)
-            return json.dumps({"t": ["[VI] " + s for s in req["b"]]})
-
-        old_tr, old_qa = te.translate, te.qa_review_document
-        te.translate = fake
-        te.qa_review_document = lambda *a, **k: json.dumps({"errors": [
-            {"severity": "HIGH", "type": "MISTRANSLATION",
-             "src": "First sentence.\nSecond sentence.", "dst": "",
-             "detail": "spans two blocks"}]})
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=True)
-                book = {"entries": {"c.xhtml": src.encode()}}
-                html, note, err = te.qa_and_fix_chapter(
-                    book, "c.xhtml", old, args, "", "", "", "")
-                self.assertIsNone(err)
-                self.assertEqual(len(seen), 1)
-                self.assertEqual(len(seen[0]["b"]), 2)
-                self.assertIn("fixed 1 HIGH", note)
-                self.assertIn("[VI] First sentence.", html)
-        finally:
-            te.translate, te.qa_review_document = old_tr, old_qa
+        src = '<html><body><p>Look at this old <img src="a.jpg"/> here.</p></body></html>'
+        book = {"entries": {"c.xhtml": src.encode()}}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(te, "translate", return_value='{"t": ["Nhìn mất ảnh rồi."]}'):
+            args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=False)
+            html, note, err = te.review_chapter(book, "c.xhtml", src, args, "", "", "", "")
+        self.assertEqual((html, err), (src, None))
+        self.assertIn("placeholder mismatch", note)
 
 
 class TestMemoryEnhancements(unittest.TestCase):
@@ -2788,51 +2647,6 @@ class TestMemoryEnhancements(unittest.TestCase):
             self.assertLessEqual(out.count("- [term]"), 4)
         finally:
             te.MEMORY_TEXT_CHARS = old_budget
-
-    def test_update_memory_skips_unresolved_qa_and_lint(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cache = os.path.join(tmp, "cache")
-            os.makedirs(cache)
-            memory_path = os.path.join(tmp, "memory.json")
-            book = {"spine": ["ch1.xhtml", "ch2.xhtml", "ch3.xhtml"], "entries": {
-                "ch1.xhtml": b"<html><body><p>Alice walks.</p></body></html>",
-                "ch2.xhtml": b"<html><body><p>Bob runs.</p></body></html>",
-                "ch3.xhtml": b"<html><body><p>Carol sits.</p></body></html>",
-            }}
-            for doc, old in (("ch1.xhtml", "<p>Alice đi.</p>"),
-                             ("ch2.xhtml", "<p>Bob chạy.</p>"),
-                             ("ch3.xhtml", "<p>Carol ngồi.</p>")):
-                te._atomic_write_text(te._doc_cache_path(cache, doc), old)
-            te._write_json(os.path.join(cache, "ch1.xhtml.qa_state.json"),
-                           {"open_high": 1})
-            te._write_json(os.path.join(cache, "ch2.xhtml.qa_state.json"),
-                           {"open_high": 0})
-            te._write_json(os.path.join(cache, "ch3.xhtml.qa.json"), {"errors": [
-                {"severity": "HIGH", "type": "MISTRANSLATION", "src": "x", "dst": "y"}]})
-            calls = []
-
-            def fake(model, system, user, temperature, max_tokens, timeout,
-                     json_mode=False, provider="openrouter",
-                     openrouter_delay=0.0, deepseek_delay=0.0):
-                calls.append(user)
-                quote = "Bob runs." if "Bob" in user else "unknown"
-                return json.dumps({"summary": "Tóm tắt", "notes": [
-                    {"kind": "term", "subject": "Bob", "value": "Bóp",
-                     "quote": quote}]})
-
-            old = te.translate
-            te.translate = fake
-            try:
-                args = _doc_args(cache_dir=cache, no_cache=False, src="en", dst="vi",
-                                 qa_model=None, max_tokens=2000, timeout=5)
-                updated, skipped, errors = te.update_memory(book, args, memory_path)
-            finally:
-                te.translate = old
-            self.assertEqual((updated, skipped, errors), (1, 2, 0))
-            self.assertEqual(len(calls), 1)
-            memory = te.load_memory(memory_path)
-            self.assertEqual(sorted(memory["chapters"]), ["2"])
-
 
 class TestPolishAndRobustness(unittest.TestCase):
     def test_polish_accepts_guarded_and_keeps_pre_polish(self):
@@ -3022,29 +2836,6 @@ class TestAuditFixes2(unittest.TestCase):
         self.assertEqual(n, 1)
         self.assertIn("Knight => Hiệp sĩ", seen[0]["ctx"])
 
-    def test_lint_book_clears_lint_open_high_but_keeps_qa_open(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            src = "<html><body><p>Hello world there.</p></body></html>"
-            te._atomic_write_text(te._doc_cache_path(tmp, "c.xhtml"),
-                                  "<p>Xin chào thế giới.</p>")
-            te._write_json(os.path.join(tmp, "c.xhtml.qa_state.json"), {
-                "version": 1, "open_high": 1, "qa_open_high": 0, "lint_high": 1,
-                "fixed": False})
-            book = {"spine": ["c.xhtml"], "entries": {"c.xhtml": src.encode()}}
-            te.lint_book(book, _doc_args(cache_dir=tmp, no_cache=False), "en", "vi", "", "")
-            state = te._read_json(os.path.join(tmp, "c.xhtml.qa_state.json"), {})
-            self.assertEqual(state["lint_high"], 0)
-            self.assertEqual(state["open_high"], 0)
-            self.assertFalse(te._chapter_qa_blocked(tmp, "c.xhtml"))
-            # Residual QA issues keep the chapter blocked after lint is clean.
-            state["qa_open_high"] = 1
-            state["open_high"] = 1
-            te._write_json(os.path.join(tmp, "c.xhtml.qa_state.json"), state)
-            te.lint_book(book, _doc_args(cache_dir=tmp, no_cache=False), "en", "vi", "", "")
-            state = te._read_json(os.path.join(tmp, "c.xhtml.qa_state.json"), {})
-            self.assertEqual(state["open_high"], 1)
-            self.assertTrue(te._chapter_qa_blocked(tmp, "c.xhtml"))
-
     def test_lint_runs_without_qa_and_skips_api(self):
         old = te.translate
 
@@ -3056,8 +2847,8 @@ class TestAuditFixes2(unittest.TestCase):
                 src = "<html><body><p>Hello there.</p><p>Second one.</p></body></html>"
                 book = {"entries": {"c.xhtml": src.encode()}}
                 args = _doc_args(cache_dir=tmp, no_cache=False, qa_chapter=False)
-                html, note, err = te.qa_and_fix_chapter(
-                    book, "c.xhtml", "<p>Xin chào.</p>", args, "", "", "", "")
+                html, note, err = te.review_chapter(
+                    book, "c.xhtml", "<p>Xin chào.</p><p>Câu hai</p>", args, "", "", "", "")
                 self.assertIsNone(err)
                 self.assertIn("lint 1 HIGH", note)
                 self.assertTrue(os.path.exists(os.path.join(tmp, "c.xhtml.lint.json")))
@@ -3079,15 +2870,13 @@ class TestAuditFixes2(unittest.TestCase):
             try:
                 fixed, info = te._fix_chapter_blocks(
                     book, "c.xhtml", old_html, args, "", "", "",
-                    [{"type": "LENGTH", "src": "one two three four five six.",
-                      "dst": "một hai ba bốn năm sáu.", "detail": "ratio"}])
+                    [te._lint_finding("HIGH", "STRUCTURE", "blocks")])
                 self.assertIsNone(fixed)
                 self.assertFalse(info["mapped"])
                 self.assertIn("whole-chapter", info["reason"])
                 fixed, info = te._fix_chapter_blocks(
                     book, "c.xhtml", old_html, args, "", "", "",
-                    [{"type": "MISTRANSLATION", "src": "one two three four five six.",
-                      "dst": "một hai ba bốn năm sáu.", "detail": "x"}])
+                    [te._lint_finding("HIGH", "UNTRANSLATED", "x", block=0)])
                 self.assertIsNone(fixed)
                 self.assertFalse(info["mapped"])
                 self.assertIn("chunk limit", info["reason"])

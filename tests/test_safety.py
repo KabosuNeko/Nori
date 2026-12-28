@@ -221,3 +221,70 @@ class TestInputIsNeverOverwritten(InTempDir):
         self.assertIn("ghi đè", run.stderr)
         with open(self.path("goc.epub"), "rb") as f:
             self.assertEqual(f.read(), self.before)
+
+
+class TestReviewOnlyReports(InTempDir):
+    SRC = "<p>I said hello to her.</p><p>The night was long and cold.</p>"
+    OLD = "<p>Tôi chào cô ấy.</p><p>Đêm dài và lạnh.</p>"
+
+    def review(self, html, qa='{"errors": []}', src=None, model=None, **over):
+        self.sent = []
+        args = types.SimpleNamespace(**{**vars(NO_CACHE), "cache_dir": self.dir, "no_cache": False,
+                                        "qa_chapter": True, "qa_model": None, **over})
+        book = {"entries": {"c": (src or self.SRC).encode()}, "spine": ["c"]}
+        te._atomic_write_text(te._doc_cache_path(self.dir, "c"), html)
+        with mock.patch.object(te, "translate", side_effect=model or fake_model(self.sent, qa)), \
+                mock.patch.object(te.time, "sleep"):
+            result = te.review_chapter(book, "c", html, args, "", "", "", "")
+        self.cached = te._read_cache_html(te._doc_cache_path(self.dir, "c"))
+        return result
+
+    def test_a_model_finding_never_changes_the_translation(self):
+        qa = json.dumps({"errors": [
+            {"severity": "HIGH", "type": "PRONOUN", "src": "I said hello to her.", "dst": "Tôi chào cô ấy.", "detail": ""},
+            {"severity": "HIGH", "type": "PRONOUN", "src": "not in the book", "dst": "x", "detail": ""}]})
+        html, note, err = self.review(self.OLD, qa)
+        self.assertEqual((html, self.cached, self.sent, err), (self.OLD, self.OLD, ["QA"], None))
+        self.assertIn("2 HIGH", note)
+        report = te._read_json(self.path("c.qa.json"))["errors"]
+        self.assertEqual([f["quote_found"] for f in report], [True, False])
+
+    def test_untranslated_blocks_are_retried_once_and_only_they_change(self):
+        html, note, _err = self.review("<p>Tôi chào cô ấy.</p><p>The night was long and cold.</p>")
+        self.assertEqual(self.sent, ["The night was long and cold.", "QA"])
+        self.assertIn("<p>Tôi chào cô ấy.</p><p>[VI] The night", html)
+        self.assertEqual(self.cached, html)
+        self.assertTrue(os.path.exists(self.path("c.pre-fix.html")))
+        self.assertIn("tự dịch lại", note)
+
+    def test_every_untranslated_block_is_sent_not_just_the_first(self):
+        self.review(self.SRC)
+        self.assertEqual(len(self.sent), 3)
+
+    def test_a_missing_block_retranslates_the_chapter(self):
+        html, _note, _err = self.review("<p>Tôi chào cô ấy.</p>")
+        self.assertEqual(html.count("[VI]"), 2)
+
+    def test_a_retry_that_is_no_better_is_refused_and_not_paid_for_again(self):
+        def lazy(*args, **kwargs):
+            user = kwargs.get("user", args[2] if len(args) > 2 else "")
+            self.sent.append(user)
+            return '{"errors": []}' if user.startswith("SOURCE:") else json.dumps({"t": json.loads(user)["b"]})
+        bad = "<p>Tôi chào cô ấy.</p><p>The night was long and cold.</p>"
+        html, note, _err = self.review(bad, model=lazy)
+        self.assertEqual((html, self.cached), (bad, bad))
+        self.assertIn("không nhận", note)
+        self.review(bad, model=lazy)
+        self.assertEqual(self.sent, [])
+
+    def test_glossary_and_length_guesses_are_left_to_the_agent(self):
+        with mock.patch.object(te, "lint_chapter", return_value=[
+                te._lint_finding("HIGH", kind, "") for kind in ("GLOSSARY", "LENGTH", "TRUNCATION")]):
+            self.review(self.OLD)
+        self.assertEqual(self.sent, ["QA"])
+
+    def test_interrupted_review_is_picked_up_again(self):
+        """Stopped after the report was saved: the technical retry must still happen."""
+        te._write_json(self.path("c.qa.json"), {"errors": []})
+        html, _note, _err = self.review("<p>Tôi chào cô ấy.</p><p>The night was long and cold.</p>")
+        self.assertIn("[VI] The night", html)

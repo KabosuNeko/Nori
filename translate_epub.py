@@ -1678,7 +1678,13 @@ def _chat_with_retry(label, url, keys, get_key, make_payload, make_headers, time
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode())
                 _account_usage(data.get("usage"))
-                return data["choices"][0]["message"]["content"]
+                try:
+                    content = data["choices"][0]["message"]["content"]
+                except (KeyError, IndexError, TypeError):
+                    content = None
+                if not isinstance(content, str):
+                    raise BackendRequest(f"{label}: answer without text: {json.dumps(data)[:200]}")
+                return content
             except urllib.error.HTTPError as e:
                 body = e.read().decode(errors="replace")
                 try:
@@ -2637,7 +2643,7 @@ def _residual_script_labels(text: str, src_lang: str, dst_lang: str) -> list:
     return [label for label, rx in _foreign_scripts(src_lang, dst_lang) if rx.search(text or "")]
 
 
-def _lint_finding(sev: str, typ: str, detail: str, src: str = "", dst: str = "") -> dict:
+def _lint_finding(sev: str, typ: str, detail: str, src: str = "", dst: str = "", block: int | None = None) -> dict:
     return {
         "severity": sev,
         "type": typ,
@@ -2645,6 +2651,7 @@ def _lint_finding(sev: str, typ: str, detail: str, src: str = "", dst: str = "")
         "src": " ".join(str(src or "").split())[:300],
         "dst": " ".join(str(dst or "").split())[:300],
         "origin": "lint",
+        "block": block,
     }
 
 
@@ -2710,15 +2717,12 @@ def lint_chapter(src_html: str, dst_html: str, src_lang: str = "", dst_lang: str
             f"scene marker count {dst_scenes} != source {src_scenes}",
             first_src_quote(), first_dst_quote()))
 
-    for label, rx in _foreign_scripts(src_lang, dst_lang):
-        hit_idx = next((i for i, t in enumerate(dst_texts) if rx.search(t)), None)
-        if hit_idx is not None:
-            src_q = src_texts[hit_idx] if hit_idx < len(src_texts) else first_src_quote()
+    for i, text in enumerate(dst_texts):
+        labels = _residual_script_labels(text, src_lang, dst_lang)
+        if labels:
             findings.append(_lint_finding(
-                "HIGH", "UNTRANSLATED",
-                f"residual {label} characters in translation",
-                src_q, dst_texts[hit_idx]))
-            break
+                "HIGH", "UNTRANSLATED", f"residual {', '.join(labels)} characters in block {i + 1}",
+                src_texts[i] if i < len(src_texts) else first_src_quote(), text, i))
 
     # Application syntax / PUA leaks must never reach the EPUB text. Literal
     # [[ / ]] restored from the source (protect_inline escapes and restores
@@ -2736,25 +2740,19 @@ def lint_chapter(src_html: str, dst_html: str, src_lang: str = "", dst_lang: str
         found += [m for m in markers if m in text and m not in src_all]
         return found
 
-    leak_idx, leaks = None, []
     for i, text in enumerate(dst_texts):
-        found = block_leaks(i, text)
-        if found:
-            leak_idx, leaks = i, found
-            break
-    if leak_idx is not None:
-        findings.append(_lint_finding(
-            "HIGH", "LEAK", "leaked internal syntax: " + ", ".join(leaks),
-            src_texts[leak_idx] if leak_idx < len(src_texts) else first_src_quote(),
-            dst_texts[leak_idx]))
+        leaks = block_leaks(i, text)
+        if leaks:
+            findings.append(_lint_finding(
+                "HIGH", "LEAK", "leaked internal syntax: " + ", ".join(leaks),
+                src_texts[i] if i < len(src_texts) else first_src_quote(), text, i))
 
     # Unchanged / untranslated paragraphs and duplicate output paragraphs.
     if len(src_texts) == len(dst_texts) and src_lang.lower() != dst_lang.lower():
         for i, (st, dt) in enumerate(zip(src_texts, dst_texts)):
             if len(st) >= 20 and dt == st and re.search(r"[A-Za-zÀ-ỹ]", st):
                 findings.append(_lint_finding(
-                    "HIGH", "UNTRANSLATED", f"block {i + 1} unchanged from source", st, dt))
-                break
+                    "HIGH", "UNTRANSLATED", f"block {i + 1} unchanged from source", st, dt, i))
     prev_norm = None
     dup = None
     for i, t in enumerate(dst_texts):
@@ -2890,31 +2888,16 @@ def lint_high(findings: list) -> list:
             and str(f.get("severity", "")).upper() == "HIGH"]
 
 
-def qa_high_errors(report: str, src_text: str | None = None,
-                   dst_text: str | None = None) -> list:
-    """Return the HIGH-severity findings of a QA report.
+def qa_high_errors(report: str) -> list:
+    return [it for it in _qa_items(report) or []
+            if isinstance(it, dict) and str(it.get("severity", "")).upper() == "HIGH"]
 
-    Empty on any parse problem: a broken/empty report must never trigger the
-    re-translation round. When src_text/dst_text are given, a finding must also
-    cite evidence that actually occurs in the chapter; fabricated quotes cannot
-    trigger a paid fix round.
-    """
-    items = [it for it in _qa_items(report) or []
-             if isinstance(it, dict) and str(it.get("severity", "")).upper() == "HIGH"]
-    if src_text is None and dst_text is None:
-        return items
-    verified = []
-    for it in items:
-        src = str(it.get("src") or "").strip()
-        dst = str(it.get("dst") or "").strip()
-        if not src and not dst:
-            continue
-        if src and not _evidence_matches(src, src_text or ""):
-            continue
-        if dst and not _evidence_matches(dst, dst_text or ""):
-            continue
-        verified.append(it)
-    return verified
+
+def quote_found(finding: dict, src_text: str, dst_text: str) -> bool:
+    """False for a finding whose quotes are not in the chapter: the reviewer made them up."""
+    src, dst = (str(finding.get(k) or "").strip() for k in ("src", "dst"))
+    return bool(src or dst) and (not src or _evidence_matches(src, src_text)) \
+        and (not dst or _evidence_matches(dst, dst_text))
 
 
 def format_qa_findings(findings: list) -> str:
@@ -3087,7 +3070,6 @@ def build_run_manifest(args, src: str, dst: str, input_path: str, out_path: str,
         "documents": {"spine": total, "translated_or_cached": documents},
         "qa": {
             "enabled": bool(getattr(args, "qa_chapter", True)),
-            "fix_high": bool(getattr(args, "qa_fix", True)),
             "model": getattr(args, "qa_model", None) or getattr(args, "model", ""),
         },
         "polish": bool(getattr(args, "polish", False)),
@@ -3484,8 +3466,6 @@ def main():
                    help="disable the OpenRouter endpoint-provider lock (allow fallback between hosts)")
     p.add_argument("--no-qa-chapter", action="store_false", dest="qa_chapter", default=True,
                    help="skip the per-chapter LLM QA review (default: after each translated chapter, the same model reviews the fresh cache file and writes <doc>.qa.json next to it)")
-    p.add_argument("--no-qa-fix", action="store_false", dest="qa_fix", default=True,
-                   help="do not re-translate a chapter that QA flagged with HIGH errors (default: one re-translation with the findings in the prompt, cache overwritten)")
     p.add_argument("--qa-model", default=None,
                    help="model used for the per-chapter QA review (default: same as --model; a cheaper model cuts the QA share of the bill)")
     p.add_argument("--hint-once-per-chunk", action="store_true", dest="hint_once_per_chunk",
@@ -3756,9 +3736,7 @@ def main():
             with print_lock:
                 print(f"  [{i}/{total}] {doc}: FAILED ({e})", file=sys.stderr)
             return doc, None
-        # QA is best-effort: a review failure must never fail the chapter that
-        # already translated successfully (its cache file is already written).
-        new_html, note, err = qa_and_fix_chapter(book, doc, new_html, args, glossary_text,
+        new_html, note, err = review_chapter(book, doc, new_html, args, glossary_text,
                                                  cast_text, cast_hint, instructions_text,
                                                  memory_text=memory_text)
         if err:
@@ -3875,7 +3853,7 @@ QA_BLOCK_FIX_HEADER = (
     "các block này và sửa dứt điểm từng lỗi, giữ nguyên mọi thứ khác, giữ nguyên "
     "placeholder [[#N ...]] và token [[tag]]...[[/tag]]):\n"
 )
-QA_STATE_VERSION = 1
+QA_STATE_VERSION = 2
 
 
 def _qa_state_path(cache_dir: str, doc: str) -> str:
@@ -3903,34 +3881,6 @@ def _token_plain(text: str) -> str:
 
 def _placeholder_ids(text: str) -> collections.Counter:
     return collections.Counter(int(i) for i in PLACEHOLDER_RE.findall(text or ""))
-
-
-def _map_findings_to_blocks(findings: list, src_texts: list, dst_texts: list):
-    mapped = collections.defaultdict(list)
-    unmapped = 0
-    for finding in findings:
-        if not isinstance(finding, dict):
-            unmapped += 1
-            continue
-        src_q = str(finding.get("src") or "").strip()
-        dst_q = str(finding.get("dst") or "").strip()
-        dst_hits = {i for i, t in enumerate(dst_texts)
-                    if dst_q and _evidence_matches(dst_q, t)}
-        src_hits = {i for i, t in enumerate(src_texts)
-                    if src_q and _evidence_matches(src_q, t)}
-        hits = set()
-        if dst_hits and src_hits:
-            hits = (dst_hits & src_hits) or (dst_hits | src_hits)
-        elif dst_hits:
-            hits = dst_hits
-        elif src_hits:
-            hits = src_hits
-        if not hits:
-            unmapped += 1
-            continue
-        for idx in sorted(hits):
-            mapped[idx].append(finding)
-    return dict(mapped), unmapped
 
 
 def _validate_candidate_text(token_text: str, candidate: str, old_plain: str,
@@ -3988,21 +3938,23 @@ def _fix_candidate_valid(src_html: str, candidate: str):
     return True, ""
 
 
-# Lint findings that describe the whole chapter, not one block: block-scoped
-# repair cannot fix them, so the guarded whole-chapter fallback handles them.
-_WHOLE_CHAPTER_FINDING_TYPES = {"LENGTH", "SCENE_MARKER", "STRUCTURE", "IMAGE_MISSING"}
+# Damage a script can prove. Only these are translated again without asking; glossary,
+# length and everything the model reports needs someone to read the sentence.
+TECHNICAL_TYPES = {"STRUCTURE", "IMAGE_MISSING", "SCENE_MARKER", "LEAK", "UNTRANSLATED"}
+
+
+def technical_errors(findings: list) -> list:
+    return [f for f in lint_high(findings) if f["type"] in TECHNICAL_TYPES]
 
 
 def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
                         instructions_text, findings, memory_text="", anchors_text=""):
-    """Translate only the blocks hit by verified QA/lint findings.
+    """Translate only the blocks named by technical lint findings.
 
     Returns (candidate_html_or_None, info). info["mapped"] tells the caller
     whether a full-chapter retranslation fallback is appropriate.
     """
-    if any(isinstance(f, dict)
-           and str(f.get("type", "")).upper() in _WHOLE_CHAPTER_FINDING_TYPES
-           for f in findings):
+    if any(f["block"] is None for f in findings):
         return None, {"mapped": False, "reason": "whole-chapter finding"}
     src_lang = getattr(args, "src", "")
     dst_lang = getattr(args, "dst", "vi")
@@ -4013,10 +3965,7 @@ def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
         return None, {"mapped": False, "reason": "block count mismatch"}
     src_texts = [" ".join(b.get_text(" ", strip=False).split()) for b in src_blocks]
     dst_texts = [" ".join(b.get_text(" ", strip=False).split()) for b in dst_blocks]
-    mapping, unmapped = _map_findings_to_blocks(findings, src_texts, dst_texts)
-    if not mapping or unmapped:
-        return None, {"mapped": False, "reason": f"{unmapped} finding(s) did not map to a block"}
-    selected = sorted(mapping)
+    selected = sorted({f["block"] for f in findings})
     selected_src_text = " ".join(src_texts[idx] for idx in selected)
     chunk_words = getattr(args, "chunk_words", 0) or 0
     chunk_size = getattr(args, "chunk_size", 0) or 0
@@ -4062,16 +4011,10 @@ def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
     fallback_system = system_prompt(
         getattr(args, "src", "en"), dst_lang, scoped_gloss, cast_text, False,
         instructions_text + QA_BLOCK_FIX_HEADER + findings_text)
-    try:
-        translations = translate_chunk(
-            args.model, system, fallback_system, sources, args.temperature,
-            args.max_tokens, args.timeout, args.retries,
-            getattr(args, "provider", DEFAULT_PROVIDER),
-            getattr(args, "openrouter_delay", 0.0),
-            getattr(args, "deepseek_delay", 0.0),
-            context=ctx)
-    except (ServerError, BackendRequest, RuntimeError, ValueError) as e:
-        return None, {"mapped": True, "reason": str(e)}
+    translations = translate_chunk(
+        args.model, system, fallback_system, sources, args.temperature,
+        args.max_tokens, args.timeout, args.retries, args.provider,
+        args.openrouter_delay, args.deepseek_delay, context=ctx)
     cleaned_list = []
     for idx, source_token, cand in zip(selected, src_tokens, translations):
         cleaned, reason = _validate_candidate_text(
@@ -4091,50 +4034,10 @@ def _fix_chapter_blocks(book, doc, new_html, args, glossary_text, cast_text,
 
 def _chapter_qa_blocked(cache_dir: str, doc: str) -> bool:
     """True when a chapter has unresolved QA/lint findings (memory gate)."""
-    if not cache_dir:
-        return False
-    state = _read_json(_qa_state_path(cache_dir, doc), None)
-    if isinstance(state, dict):
-        try:
-            if "qa_open_high" in state:
-                return (int(state.get("qa_open_high") or 0)
-                        + int(state.get("lint_high") or 0)) > 0
-            return int(state.get("open_high") or 0) > 0
-        except (TypeError, ValueError):
-            return bool(state.get("open_high"))
-    lint = _read_json(_lint_report_path(cache_dir, doc), None)
-    if isinstance(lint, dict) and int(lint.get("high") or 0) > 0:
-        return True
-    for suffix in (".qa.json", ".qa.md"):
-        path = os.path.join(cache_dir, doc.replace("/", "__") + suffix)
-        if os.path.exists(path):
-            try:
-                with open(path, encoding="utf-8") as f:
-                    if qa_high_errors(f.read()):
-                        return True
-            except OSError:
-                pass
-    return False
-
-
-def _update_lint_state(cache_dir: str, doc: str, high_count: int) -> None:
-    """Keep qa_state lint count in sync without touching the QA residual count."""
-    state_path = _qa_state_path(cache_dir, doc)
-    state = _read_json(state_path, None)
-    if not isinstance(state, dict):
-        return
-    try:
-        if "qa_open_high" in state:
-            qa_open = int(state.get("qa_open_high") or 0)
-        else:
-            qa_open = max(0, int(state.get("open_high") or 0)
-                          - int(state.get("lint_high") or 0))
-    except (TypeError, ValueError):
-        qa_open = 1 if state.get("open_high") else 0
-    state["qa_open_high"] = qa_open
-    state["lint_high"] = high_count
-    state["open_high"] = qa_open + high_count
-    _write_json(state_path, state)
+    lint = _read_json(_lint_report_path(cache_dir, doc), {})
+    report = _read_json(os.path.join(cache_dir, doc.replace("/", "__") + ".qa.json"), {})
+    return bool(lint.get("high") or qa_high_errors(json.dumps(report))
+                or _read_json(_qa_state_path(cache_dir, doc), {}).get("qa_error"))
 
 
 def _read_anchors(args) -> str:
@@ -4147,135 +4050,79 @@ def _read_anchors(args) -> str:
         return ""
 
 
-def qa_and_fix_chapter(book, doc, new_html, args, glossary_text, cast_text, cast_hint,
-                       instructions_text, memory_text=""):
-    """Per-chapter deterministic lint + optional LLM QA, then one guarded fix.
+def _retry_technical(book, doc, html, args, glossary_text, cast_text, cast_hint, instructions_text,
+                     findings, memory_text, anchors_text) -> tuple:
+    """(better html or None, why not). Asks for the damaged blocks, or the chapter when blocks do not line up."""
+    fixed, info = _fix_chapter_blocks(book, doc, html, args, glossary_text, cast_text, instructions_text,
+                                      findings, memory_text=memory_text, anchors_text=anchors_text)
+    src_html = book["entries"][doc].decode("utf-8", errors="replace")
+    if fixed is None and not info["mapped"]:
+        fixed = translate_document(book, doc, args, glossary_text, cast_text, cast_hint, instructions_text,
+                                   qa_findings=format_qa_findings(findings), memory_text=memory_text,
+                                   anchors_text=anchors_text, cache_write=False)
+        ok, reason = _fix_candidate_valid(src_html, fixed or "")
+        if not ok:
+            return None, reason
+    if fixed is None:
+        return None, info["reason"]
+    left = technical_errors(lint_chapter(src_html, fixed, args.src, args.dst))
+    if len(left) >= len(findings):
+        return None, f"còn {len(left)} lỗi kỹ thuật"
+    return fixed, ""
 
-    Lint always runs when a cache dir exists (0 tokens), even with
-    --no-qa-chapter or an existing .qa.json. Only HIGH findings with verified
-    quotes trigger the single fix round. Fix tries block-scoped re-translation
-    and validates the candidate before overwriting the cache; unmappable or
-    whole-chapter findings fall back to a guarded whole-chapter retranslation.
-    A QA failure never fails the chapter (the cache already holds a translation).
+
+def review_chapter(book, doc, html, args, glossary_text, cast_text, cast_hint, instructions_text,
+                   memory_text="") -> tuple:
+    """Lint one chapter, retry proven damage once, then save the model's review as a report.
+
+    Returns (html, note, error). The report never changes the translation: about half
+    of its findings are wrong, and it cannot tell narration from speech.
     """
-    if new_html is None or not getattr(args, "cache_dir", None) or args.no_cache:
-        return new_html, "", None
-    qa_path_json = os.path.join(args.cache_dir, doc.replace("/", "__") + ".qa.json")
-    qa_path_md = os.path.join(args.cache_dir, doc.replace("/", "__") + ".qa.md")
-    has_qa_report = os.path.exists(qa_path_json) or os.path.exists(qa_path_md)
+    if html is None or not args.cache_dir or args.no_cache:
+        return html, "", None
+    base = os.path.join(args.cache_dir, doc.replace("/", "__"))
+    src_html = book["entries"][doc].decode("utf-8", errors="replace")
+    anchors_text = _read_anchors(args)
+    notes = []
     try:
-        src_html = book["entries"][doc].decode("utf-8", errors="replace")
-        anchors_text = _read_anchors(args)
-        # Deterministic local checks first: no token cost, no model needed.
-        lint_findings = lint_chapter(
-            src_html, new_html, getattr(args, "src", ""), getattr(args, "dst", "vi"),
-            glossary_text, anchors_text)
-        try:
-            write_lint_report(args.cache_dir, doc, lint_findings)
-        except OSError:
-            pass
-        lint_high_findings = lint_high(lint_findings)
-        if not getattr(args, "qa_chapter", True):
-            _update_lint_state(args.cache_dir, doc, len(lint_high_findings))
-            note = f"lint {len(lint_high_findings)} HIGH" if lint_high_findings else ""
-            return new_html, note, None
-        if has_qa_report:
-            _update_lint_state(args.cache_dir, doc, len(lint_high_findings))
-            return new_html, "", None
-        src_text = BeautifulSoup(src_html, "html.parser").get_text("\n")
-        dst_text = BeautifulSoup(new_html, "html.parser").get_text("\n")
-        report = qa_review_document(
-            src_text, dst_text, glossary_text, cast_text, instructions_text,
-            args.qa_model or args.model,
-            args.max_tokens, args.timeout,
-            args.provider, getattr(args, "openrouter_delay", 0.0),
-            getattr(args, "deepseek_delay", 0.0))
-        if _qa_items(report) is None:
-            # Saving it would mark the chapter as reviewed with 0 errors forever.
-            raise ValueError(f"QA answer has no error list: {report[:120]!r}")
-        _atomic_write_text(qa_path_json, report + "\n")
-        note = "QA written"
-        if len(src_text) > QA_CHAR_CAP or len(dst_text) > QA_CHAR_CAP:
-            note += f" ({QA_CHAR_CAP // 1000}K cap hit)"
-        all_high = qa_high_errors(report)
-        if getattr(args, "src", "") in ("ja", "zh"):  # quotes leave the readings out
-            src_text += "\n" + strip_furigana(src_html).get_text("\n")
-        verified_high = qa_high_errors(report, src_text, dst_text) if args.qa_fix else []
-        unverified = len(all_high) - len(verified_high) if args.qa_fix else 0
-        if unverified:
-            note += f", skipped {unverified} unverified HIGH"
-        if lint_high_findings:
-            note += f", lint {len(lint_high_findings)} HIGH"
-        findings_to_fix = (verified_high + lint_high_findings) if args.qa_fix else []
-        qa_open = len(all_high) if not args.qa_fix else unverified + len(verified_high)
-        lint_open = len(lint_high_findings)
-        fixed_ok = False
-        if findings_to_fix:
-            # The fix round overwrites the cache and is never re-reviewed, so
-            # keep the reviewed version to roll back to by hand.
-            _atomic_write_text(
-                os.path.join(args.cache_dir, doc.replace("/", "__") + ".pre-fix.html"),
-                new_html)
-            fixed, info = _fix_chapter_blocks(
-                book, doc, new_html, args, glossary_text, cast_text,
-                instructions_text, findings_to_fix, memory_text=memory_text,
-                anchors_text=anchors_text)
-            if fixed is None and not info.get("mapped"):
-                candidate = translate_document(
-                    book, doc, args, glossary_text, cast_text, cast_hint,
-                    instructions_text, qa_findings=format_qa_findings(findings_to_fix),
-                    memory_text=memory_text, anchors_text=anchors_text,
-                    cache_write=False)
-                ok, reason = _fix_candidate_valid(src_html, candidate or "")
-                if candidate and ok:
-                    fixed = candidate
-                    info = {"mapped": False, "mode": "chapter"}
-                else:
-                    info = {**info, "reason": reason or info.get("reason", "validation")}
+        lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text, anchors_text)
+        write_lint_report(args.cache_dir, doc, lint)
+        broken = technical_errors(lint)
+        if broken and not os.path.exists(base + ".qa_state.json"):
+            fixed, reason = _retry_technical(book, doc, html, args, glossary_text, cast_text, cast_hint,
+                                             instructions_text, broken, memory_text, anchors_text)
             if fixed:
-                new_html = fixed
-                _atomic_write_text(_doc_cache_path(args.cache_dir, doc), new_html)
-                note += f", fixed {len(findings_to_fix)} HIGH"
-                if info.get("blocks"):
-                    note += f" ({info['blocks']} block(s))"
-                fixed_ok = True
-                post_lint = lint_high(lint_chapter(
-                    src_html, new_html, getattr(args, "src", ""), getattr(args, "dst", "vi"),
-                    glossary_text, anchors_text))
-                if post_lint:
-                    note += f", lint still {len(post_lint)} HIGH"
-                qa_open = unverified
-                lint_open = len(post_lint)
-            else:
-                note += f", fix rejected ({info.get('reason', 'validation')})"
-        _write_json(_qa_state_path(args.cache_dir, doc), {
-            "version": QA_STATE_VERSION,
-            "open_high": qa_open + lint_open,
-            "qa_open_high": qa_open,
-            "qa_high": len(all_high),
-            "verified_high": len(verified_high),
-            "lint_high": lint_open,
-            "fixed": fixed_ok,
-            "updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        })
-        n_terms = write_qa_terms(args.cache_dir, doc, report)
-        if n_terms:
-            note += f", {n_terms} term(s)"
-        return new_html, note, None
-    except Exception as e:
-        try:
-            _write_json(_qa_state_path(args.cache_dir, doc), {
-                "version": QA_STATE_VERSION,
-                "open_high": 1,
-                "qa_open_high": 1,
-                "lint_high": 0,
-                "qa_error": str(e)[:500],
-                "fixed": False,
-                "updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-            })
-        except OSError:
-            pass
-        return new_html, "", str(e)
+                _atomic_write_text(base + ".pre-fix.html", html)
+                html = fixed
+                _atomic_write_text(_doc_cache_path(args.cache_dir, doc), html)
+                lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text, anchors_text)
+                write_lint_report(args.cache_dir, doc, lint)
+            notes.append(f"tự dịch lại {len(broken)} lỗi kỹ thuật" + (f": không nhận, {reason}" if reason else ""))
+            _write_json(base + ".qa_state.json", {"version": QA_STATE_VERSION, "auto_fix": reason or "fixed"})
+        if lint_high(lint):
+            notes.append(f"lint {len(lint_high(lint))} HIGH")
+        if args.qa_chapter and not any(os.path.exists(base + end) for end in (".qa.json", ".qa.md")):
+            src_text = BeautifulSoup(src_html, "html.parser").get_text("\n")
+            dst_text = BeautifulSoup(html, "html.parser").get_text("\n")
+            report = qa_review_document(
+                src_text, dst_text, glossary_text, cast_text, instructions_text, args.qa_model or args.model,
+                args.max_tokens, args.timeout, args.provider, args.openrouter_delay, args.deepseek_delay)
+            found = _qa_items(report)
+            if found is None:
+                # Saving it would mark the chapter as reviewed with 0 errors forever.
+                raise ValueError(f"QA answer has no error list: {report[:120]!r}")
+            if args.src in ("ja", "zh"):  # quotes leave the readings out
+                src_text += "\n" + strip_furigana(src_html).get_text("\n")
+            found = [{**f, "quote_found": quote_found(f, src_text, dst_text)} for f in found if isinstance(f, dict)]
+            _write_json(base + ".qa.json", {"errors": found})
+            high = sum(str(f.get("severity", "")).upper() == "HIGH" for f in found)
+            notes.append(f"QA {high} HIGH, {len(found) - high} LOW")
+            if max(len(src_text), len(dst_text)) > QA_CHAR_CAP:
+                notes.append(f"QA chỉ đọc {QA_CHAR_CAP // 1000} nghìn ký tự đầu")
+            write_qa_terms(args.cache_dir, doc, report)
+        return html, ", ".join(notes), None
+    except (ServerError, BackendRequest, RuntimeError, ValueError, OSError) as e:
+        return html, ", ".join(notes), str(e)
 
 
 _VN_AI_ISM_LABELS = ", ".join(label for label, _rx in _VN_AI_ISM_PATTERNS)
@@ -4509,7 +4356,7 @@ def translate_book_batch(book, args, glossary_text, cast_always, cast_phases, ca
 
     def review(doc, html, cast_text, cast_hint, memory_text):
         """QA, fix round and polish of one translated chapter (always sync)."""
-        html, note, err = qa_and_fix_chapter(book, doc, html, args, glossary_text,
+        html, note, err = review_chapter(book, doc, html, args, glossary_text,
                                              cast_text, cast_hint, instructions_text,
                                              memory_text=memory_text)
         if err:
@@ -4722,7 +4569,6 @@ def lint_book(book: dict, args, src_lang: str, dst_lang: str,
         findings = lint_chapter(src_html, dst_html, src_lang, dst_lang,
                                 glossary_text, anchors_text, peer_ratio=peer_ratio)
         write_lint_report(cache_dir, doc, findings)
-        _update_lint_state(cache_dir, doc, len(lint_high(findings)))
         results[doc] = findings
     return results
 
