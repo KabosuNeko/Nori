@@ -35,6 +35,8 @@ Chạy mọi lệnh ở gốc repo. `<ten>` là tên ngắn không dấu của s
 3. **Đọc [quy-uoc.md](quy-uoc.md)**, rồi sửa trong `work/`. Dùng
    [style.css](style.css) thay CSS cũ; class nào của sách mang nghĩa (nghiêng,
    đậm, căn giữa, thơ, chú thích) thì đổi sang class tương ứng, đừng bỏ.
+   Sửa xong thì rà lại **từng dòng** của bảng CSS, "Bố cục", "Ảnh", "Thông tin sách"
+   trong quy-uoc.md với sách này, nhất là ngắt cảnh, ghi chú, lời tác giả, tên phần.
    Script sửa hàng loạt để trong `books/<ten>/`, không để trong repo.
 4. **Đóng gói và kiểm tra** theo vòng lặp dưới đây.
 5. **Ghi nhật ký** `books/<ten>/nhat-ky.md`: đã đổi gì, số chỗ chữ web đã xóa
@@ -43,8 +45,8 @@ Chạy mọi lệnh ở gốc repo. `<ten>` là tên ngắn không dấu của s
 
 ## Vòng kiểm tra
 
-Một lệnh đóng gói `work/` thành `sau.epub` rồi so chữ và ảnh, chạy EPUBCheck, kiểm
-bản gốc và chụp trang cỡ Poke 6:
+Một lệnh đóng gói `work/` thành `sau.epub` rồi so chữ và ảnh, đếm lỗi bố cục,
+chạy EPUBCheck, kiểm bản gốc và chụp trang cỡ Poke 6:
 
 ```bash
 .venv/bin/python .agents/skills/format-epub/kiem_tra.py books/<ten> <trang> <trang> ...
@@ -56,8 +58,10 @@ chụp giữa hoặc cuối chương.
 
 1. **So chữ và ảnh:** phải `KHỚP`, hoặc mọi chỗ lệch là chữ web đúng mẫu hay phần đã
    duyệt. Đọc từng chỗ lệch, đừng chỉ đếm.
-2. **EPUBCheck:** 0 fatal, 0 error, 0 warning.
-3. **Xem trang:** mở **từng** ảnh trong `books/<ten>/anh/` bằng công cụ đọc ảnh. Nhìn
+2. **Bố cục:** ngắt cảnh chưa căn giữa, đoạn trống, tiêu đề thiếu trong mục lục. Sửa,
+   hoặc giải thích được vì sao để vậy.
+3. **EPUBCheck:** 0 fatal, 0 error, 0 warning.
+4. **Xem trang:** mở **từng** ảnh trong `books/<ten>/anh/` bằng công cụ đọc ảnh. Nhìn
    bốn mép: chữ hay đường gạch có chạy ra ngoài, ảnh và bìa có mất góc không. Rồi nhìn
    tiêu đề có ở giữa, khoảng cách có đều không. Trang bị báo "có thể tràn lề" thì phải
    giải thích được hoặc sửa. Model
@@ -73,7 +77,7 @@ hết khi phải sửa ảnh hay chữ thì đưa vào câu hỏi cuối.
 
 ## Xong
 
-Chỉ báo "xong" khi cả bốn điều đúng: `--compare` đạt, EPUBCheck 0/0, đã tự xem
+Chỉ báo "xong" khi cả năm điều đúng: `--compare` đạt, bố cục đạt, EPUBCheck 0/0, đã tự xem
 ảnh chụp, và `sha256sum -c books/<ten>/goc.sha256` báo OK.
 
 - **Còn điều cần hỏi:** hỏi một lần bằng bảng *vị trí / trước / sau / lý do*, để

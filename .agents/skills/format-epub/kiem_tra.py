@@ -13,7 +13,12 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+import translate_epub as te  # noqa: E402
+
 SCREEN = "536,724"  # half of the Poke 6 screen, same ratio
 
 
@@ -44,6 +49,31 @@ def shoot(book: Path, page: str, out: Path) -> bool:
     return out.is_file()
 
 
+def layout_problems(path: Path) -> list:
+    """Layout rules a script can count; the rest needs eyes."""
+    book = te.read_epub(str(path))
+    pages = {n: BeautifulSoup(book["entries"][n], "html.parser") for n in book["entries"]
+             if n.lower().endswith((".xhtml", ".html", ".htm"))}
+    toc = " ".join(" ".join(nav.get_text().split()) for soup in pages.values() for nav in soup.find_all("nav"))
+    problems = []
+    for name in book["spine"]:
+        soup = pages.get(name)
+        if soup is None or soup.find("nav"):
+            continue
+        paragraphs = soup.find_all("p")
+        breaks = sum(te._is_scene_break_block(p) and "br" not in p.get("class", []) for p in paragraphs)
+        empty = sum(not p.get_text(strip=True) and not p.find(["img", "svg", "hr"]) for p in paragraphs)
+        if breaks:
+            problems.append(f"{name}: ngắt cảnh chưa có class br: {breaks}")
+        if empty:
+            problems.append(f"{name}: đoạn trống: {empty}")
+        for heading in soup.find_all(["h1", "h2"]):
+            title = " ".join(heading.get_text().split())
+            if title and title not in toc:
+                problems.append(f"{name}: tiêu đề không có trong mục lục: {title}")
+    return problems
+
+
 def touches_right_edge(shot: Path) -> bool:
     """Ink in the last 4 px, inside the page margin: overflow, or a full-width picture."""
     if not shutil.which("magick"):
@@ -64,6 +94,10 @@ def main() -> int:
 
     compare = subprocess.run([sys.executable, str(ROOT / "repair.py"), "--compare", str(before), str(after)])
     status["So chữ và ảnh"] = "ĐẠT" if compare.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
+
+    layout = layout_problems(after)
+    print("\n".join(layout), flush=True)
+    status["Bố cục"] = "ĐẠT" if not layout else f"CẦN SỬA hoặc giải thích, {len(layout)} chỗ ở trên"
 
     if shutil.which("epubcheck"):
         check = subprocess.run(["epubcheck", str(after)], capture_output=True, text=True)

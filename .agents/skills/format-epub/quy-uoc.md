@@ -37,7 +37,10 @@ chữ, dấu câu và khoảng trắng của bản gốc.
 
 ## Bố cục
 
-- Mỗi chương một file, bắt đầu ở trang mới. Chương bị cắt thành nhiều file thì ghép lại.
+- Mỗi chương một file, bắt đầu ở trang mới. Chương bị cắt thành nhiều file thì ghép lại,
+  trừ khi mỗi file có tiêu đề riêng, như "Chương 9 (part 1)" và "Chương 9 (part 2)".
+- Dòng gạch `_____` hay `-----` cũng là ngắt cảnh. Lời bạt, lời tác giả, phần chú thích
+  có tiêu đề riêng thì tiêu đề là `h2`, nội dung là `.note`.
 - Mỗi lời thoại của một người là một đoạn riêng. Không chắc chỗ tách thì để nguyên.
 - Chỉ thụt vào hoặc căn giữa khi bản gốc cố ý nhấn mạnh: trích dẫn, thư, thơ, lời
   đề từ, phụ đề chương. Không tự chọn câu để nhấn mạnh.
@@ -59,7 +62,8 @@ Không đổi dữ liệu ảnh, chỉ đổi cách hiển thị.
 
 ## Thông tin sách
 
-- EPUB 3, có `nav.xhtml` và `toc.ncx`, đủ mọi chương trong mục lục.
+- EPUB 3, có `nav.xhtml` và `toc.ncx`, đủ mọi chương trong mục lục, chương lồng dưới tên
+  phần nếu sách có phần. Chữ trong mục lục giống hệt tiêu đề trong trang.
 - Tên sách, tác giả (`aut`), người dịch (`trl`), ngôn ngữ `vi`, tên bộ và số tập.
   Không ghi người dịch thành tác giả.
 - Khai báo bìa. Mỗi tập một mã sách riêng; mã cũ hợp lệ thì giữ.

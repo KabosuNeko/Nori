@@ -52,10 +52,15 @@ class TestSkills(unittest.TestCase):
             with zipfile.ZipFile(os.path.join(tmp, "sau.epub")) as z:
                 first = z.infolist()[0]
             self.assertEqual((first.filename, first.compress_type), ("mimetype", zipfile.ZIP_STORED))
+            self.assertIn("Bố cục: ĐẠT", run.stdout)
             chapter = Path(tmp, "work", "OEBPS", "chap1.xhtml")
-            chapter.write_text(chapter.read_text(encoding="utf-8").replace("stormy ", ""), encoding="utf-8")
+            chapter.write_text(chapter.read_text(encoding="utf-8").replace("stormy ", "").replace(
+                "</h1>", " khác</h1><p>* * *</p><p class='br'>* * *</p><p>&#160;</p>"), encoding="utf-8")
             run = subprocess.run([sys.executable, script, tmp], capture_output=True, text=True, env=env)
             self.assertIn("LỆCH", run.stdout)
+            self.assertIn("ngắt cảnh chưa có class br: 1", run.stdout)
+            self.assertIn("đoạn trống: 1", run.stdout)
+            self.assertIn("tiêu đề không có trong mục lục: Chapter One khác", run.stdout)
 
 
 if __name__ == "__main__":
