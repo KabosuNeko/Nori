@@ -14,11 +14,12 @@ import zipfile
 from unittest import mock
 
 import translate_epub as te
+from sample import make_sample
 
 
 def make_book(path, pages=None, extra=None):
     """The sample book with some pages replaced; `pages` maps chap1/chap2 to bytes."""
-    te.make_sample(path, "en")
+    make_sample(path, "en")
     with zipfile.ZipFile(path) as z:
         entries = {i.filename: z.read(i) for i in z.infolist()}
     for name, data in (pages or {}).items():
@@ -448,7 +449,7 @@ class TestNoWastedCalls(InTempDir):
             threading.Event().wait(0.05)
             return fake_model(sent)(*args, **kwargs)
         with mock.patch.object(te, "as_completed", interrupted), self.assertRaises(KeyboardInterrupt):
-            run_main(self.path("goc.epub"), "--parallel", "2", "--no-qa-chapter", model=slow)
+            run_main(self.path("goc.epub"), "--parallel", "2", "--no-qa", model=slow)
         self.assertLess(len(sent), 8)
 
     def test_no_credit_stops_the_whole_run_at_once(self):

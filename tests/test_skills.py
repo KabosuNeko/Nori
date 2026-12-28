@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 import translate_epub as te
+from sample import make_sample
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents" / "skills"
@@ -29,7 +30,7 @@ class TestSkills(unittest.TestCase):
     def test_trial_epub_keeps_the_first_chapters_and_their_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, out = os.path.join(tmp, "a.epub"), os.path.join(tmp, "b.epub")
-            te.make_sample(src, "en")
+            make_sample(src, "en")
             cmd = [sys.executable, str(SKILLS / "translate-epub" / "trial_epub.py"), src, "1", out]
             subprocess.run(cmd, check=True, capture_output=True)
             self.assertEqual(te.read_epub(out)["spine"], te.read_epub(src)["spine"][:1])
@@ -39,7 +40,7 @@ class TestSkills(unittest.TestCase):
         script = str(SKILLS / "format-epub" / "kiem_tra.py")
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "goc.epub")
-            te.make_sample(src, "en")
+            make_sample(src, "en")
             with zipfile.ZipFile(src) as z:
                 z.extractall(os.path.join(tmp, "work"))
             os.mkdir(os.path.join(tmp, "anh"))
@@ -79,7 +80,7 @@ class TestSkills(unittest.TestCase):
                  (good.replace("đi…", "đi.."), "ĐẠT", "LỆCH"))
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "goc.epub")
-            te.make_sample(src, "en")
+            make_sample(src, "en")
             with zipfile.ZipFile(src) as z:
                 entries = {n: z.read(n) for n in z.namelist()}
             page = entries["OEBPS/chap1.xhtml"].decode()
@@ -178,7 +179,7 @@ class TestSkills(unittest.TestCase):
         body = ("<p>Healing magic is rare. " + "She studied magic daily. " * 6 + "The Saintess smiled. " * 5
                 + "He saw the Saintess again. " * 5 + "A mage waved.</p>")
         with tempfile.TemporaryDirectory() as tmp:
-            te.make_sample(os.path.join(tmp, "goc.epub"), "en")
+            make_sample(os.path.join(tmp, "goc.epub"), "en")
             with zipfile.ZipFile(os.path.join(tmp, "goc.epub")) as z:
                 entries = {n: z.read(n) for n in z.namelist()}
             entries["OEBPS/chap1.xhtml"] = f"<html><body>{body}</body></html>".encode()
@@ -198,7 +199,7 @@ class TestSkills(unittest.TestCase):
     def test_unused_and_conflicting_glossary_lines_are_listed(self):
         script = str(SKILLS / "translate-epub" / "dem_thuat_ngu.py")
         with tempfile.TemporaryDirectory() as tmp:
-            te.make_sample(os.path.join(tmp, "goc.epub"), "en")
+            make_sample(os.path.join(tmp, "goc.epub"), "en")
             Path(tmp, "glossary.txt").write_text(
                 "night\tđêm\nnight\tban đêm\nDragonn\tRồng\nwind\tgió|phong\tforbidden\n", encoding="utf-8")
             out = subprocess.run([sys.executable, script, tmp], capture_output=True, text=True, check=True).stdout

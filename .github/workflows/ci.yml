@@ -20,13 +20,11 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Self-test (no model/network)
-        run: python translate_epub.py --self-test
       - name: Unit tests
         run: python -m unittest discover -s tests
-      - name: Smoke (make-sample + dry-run)
+      - name: Smoke (sample + dry-run)
         run: |
-          python translate_epub.py --make-sample en
+          python tests/sample.py en sample_en.epub
           python translate_epub.py sample_en.epub --dry-run --out test.epub
 
   epubcheck:
@@ -51,7 +49,7 @@ jobs:
           java -version
       - name: Build sample + output
         run: |
-          python translate_epub.py --make-sample en
+          python tests/sample.py en sample_en.epub
           python translate_epub.py sample_en.epub --dry-run --out test.epub
       - name: Validate with EPUBCheck (EPUB 3.3)
         run: |

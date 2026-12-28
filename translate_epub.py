@@ -62,14 +62,6 @@ DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 DEEPSEEK_PEAK_UTC = ((1, 4), (6, 10))
 
 
-def provider_name(value: str) -> str:
-    """argparse type for --provider: say what to use instead of a removed backend."""
-    if value in ("opencode", "opencode-go"):
-        raise argparse.ArgumentTypeError(
-            f"provider {value!r} was removed; use {' or '.join(PROVIDERS)}")
-    return value
-
-
 def is_deepseek_peak(when: float | None = None) -> bool:
     """True inside DeepSeek's peak-price window (every token costs double)."""
     t = datetime.datetime.fromtimestamp(time.time() if when is None else when,
@@ -2798,53 +2790,34 @@ def _is_front_matter(name: str) -> bool:
     return any(k in low for k in ("cover", "copyright", "signup", "colophon", "title", "toc", "nav"))
 
 
+# Measured settings, not options: see docs/providers.md before changing one.
+FIXED = {"dst": "vi", "temperature": 0.38, "max_tokens": 12000, "timeout": 600, "retries": 3, "chunk_size": 16000,
+         "openrouter_delay": 1, "deepseek_delay": 0, "qa_model": None, "no_cache": False,
+         "glossary": None, "cast": None, "instructions": None}
+
+
 def main():
     p = argparse.ArgumentParser(description="Translate an EPUB novel with an LLM backend.")
     p.add_argument("input", nargs="?", help="input .epub file")
     p.add_argument("--text", help="translate a single string to stdout and exit")
     p.add_argument("--src", default=None, help="source language code (default: from EPUB metadata, or 'en')")
-    p.add_argument("--dst", default="vi", help="target language code (default: vi)")
     p.add_argument("--model", default=None, help=f"model name (default: {DEFAULT_OPENROUTER_MODEL} for openrouter, {DEFAULT_DEEPSEEK_MODEL} for deepseek)")
-    p.add_argument("--provider", default=DEFAULT_PROVIDER, type=provider_name, choices=PROVIDERS,
+    p.add_argument("--provider", default=DEFAULT_PROVIDER, choices=PROVIDERS,
                    help="backend: openrouter (default), deepseek (official API); keys from .env")
-    p.add_argument("--openrouter-delay", type=float, default=1,
-                   help="seconds to pace OpenRouter requests (default: 1.0; paid keys have no daily cap)")
-    p.add_argument("--deepseek-delay", type=float, default=0.0,
-                   help="seconds to pace DeepSeek requests (default: 0.0)")
-    p.add_argument("--glossary", default=None, help="glossary file: lines 'term[|alias...]<TAB>translation[<TAB>hard_locked|preferred|forbidden|context_dependent]', '#' comments (default: <volume>.glossary.txt or glossary.txt beside the input)")
-    p.add_argument("--cast", default=None, help="cast file: one line per character, 'name<TAB>role + address terms used for/with them', '#' comments (default: <volume>.cast.txt or cast.txt beside the input)")
-    p.add_argument("--instructions", default=None, help="instructions file: project-wide translation rules (tone, terminology, naming, P.O.V.) added to the system prompt, '#' comments (default: <volume>.instructions.txt or instructions.txt beside the input)")
-    p.add_argument("--no-sidecar", action="store_true",
-                   help="do not auto-load cast/glossary/instructions files found beside the input EPUB")
     p.add_argument("--out", default=None, help="output EPUB path (default: <input_stem>_<dst>.epub)")
     p.add_argument("--parallel", type=int, default=1,
                    help="translate at most N chapters concurrently (default: 1; each chapter has its own cache file so threads never collide)")
-    p.add_argument("--chunk-size", type=int, default=16000, help="max chars per translation chunk (hard ceiling; the effective limit is --chunk-words, which bounds source words per request)")
-    p.add_argument("--chunk-words", type=int, default=None,
-                   help="max source words per translation chunk (default: 2500, or 2000 with --provider deepseek, whose 8192-token output cap leaves less headroom for Vietnamese; CJK chars count as words; 0 disables and falls back to --chunk-size only)")
-    p.add_argument("--temperature", type=float, default=0.38)
-    p.add_argument("--max-tokens", type=int, default=12000)
-    p.add_argument("--timeout", type=float, default=600, help="request timeout in seconds")
-    p.add_argument("--or-provider", default=OPENROUTER_PROVIDER,
-                   help=f"lock OpenRouter to this endpoint provider (default: %(default)s); use --no-or-lock to let OpenRouter route freely")
     p.add_argument("--no-or-lock", action="store_true",
                    help="disable the OpenRouter endpoint-provider lock (allow fallback between hosts)")
-    p.add_argument("--no-qa-chapter", action="store_false", dest="qa_chapter", default=True,
+    p.add_argument("--no-qa", action="store_false", dest="qa_chapter", default=True,
                    help="skip the per-chapter LLM QA review (default: after each translated chapter, the same model reviews the fresh cache file and writes <doc>.qa.json next to it)")
-    p.add_argument("--qa-model", default=None,
-                   help="model used for the per-chapter QA review (default: same as --model; a cheaper model cuts the QA share of the bill)")
     p.add_argument("--hint-once-per-chunk", action="store_true", dest="hint_once_per_chunk",
                    help="send the cast/address-term hint once per chunk instead of before every dialogue block (cheaper; default keeps it next to each dialogue block)")
     p.add_argument("--cache-dir", default=None, help="cache directory (default: <input_stem>_cache)")
-    p.add_argument("--no-cache", action="store_true", help="disable chapter cache/resume")
-    p.add_argument("--retries", type=int, default=3, help="API retries per chunk")
-    p.add_argument("--no-localize-meta", action="store_false", dest="localize_meta", default=True,
-                   help="keep original toc.ncx labels and dc:title (no metadata localization before writing)")
     p.add_argument("--lint", action="store_true",
                    help="run deterministic zero-token lint on cached chapters (writes <doc>.lint.json), print a summary and exit; no API calls")
     p.add_argument("--dry-run", action="store_true", help="parse and rebuild EPUB without translating")
-    p.add_argument("--self-test", action="store_true", help="run internal checks and exit")
-    p.add_argument("--make-sample", choices=["en", "ja", "zh"], help="write a small sample EPUB for testing")
+    p.set_defaults(**FIXED)
     args = p.parse_args()
     STOP.clear()
     # A log file must show progress while the run is going, with errors in their place.
@@ -2857,22 +2830,12 @@ def main():
             args.model = DEFAULT_DEEPSEEK_MODEL
         else:
             args.model = DEFAULT_OPENROUTER_MODEL
-    if args.chunk_words is None:
-        args.chunk_words = 2000 if args.provider == "deepseek" else 2500
+    # DeepSeek caps an answer at 8192 tokens, which leaves less room for Vietnamese.
+    args.chunk_words = 2000 if args.provider == "deepseek" else 2500
 
     # The provider lock is a fixed config set once before any thread starts;
     # worker threads only read this dict, so no _KEY_LOCK is needed here.
-    OPENROUTER_LOCK["provider"] = args.or_provider
     OPENROUTER_LOCK["enabled"] = not args.no_or_lock
-
-    if args.self_test:
-        sys.exit(run_self_test())
-
-    if args.make_sample:
-        out = f"sample_{args.make_sample}.epub"
-        make_sample(out, args.make_sample)
-        print(f"Sample EPUB written to {out}")
-        return
 
     if args.text:
         sys.exit(translate_text(args.text, args.src or "en", args.dst, args.model,
@@ -2883,7 +2846,7 @@ def main():
                                  instructions=args.instructions))
 
     if not args.input:
-        p.error("need an input .epub (or --text/--self-test/--make-sample)")
+        p.error("need an input .epub (or --text)")
     if not os.path.exists(args.input):
         p.error(f"input not found: {args.input}")
 
@@ -3041,8 +3004,7 @@ def main():
     try:
         set_epub_lang(book, dst)
         n_vert, _flipped = normalize_vertical_layout(book, dst)
-        if args.localize_meta:
-            localize_meta(book, changed, dst)
+        localize_meta(book, changed, dst)
         write_epub(book, out, changed)
         manifest_path = (os.path.join(args.cache_dir, "manifest.json")
                          if args.cache_dir and not args.no_cache
@@ -3392,8 +3354,6 @@ def resolve_sidecar(kind: str, input_path: str, explicit: str | None) -> str | N
 
 def load_sidecars(args) -> None:
     """Fill --cast/--glossary/--instructions from files next to the input EPUB."""
-    if getattr(args, "no_sidecar", False):
-        return
     for kind in SIDECAR_KINDS:
         current = getattr(args, kind, None)
         found = resolve_sidecar(kind, getattr(args, "input", None), current)
@@ -3401,166 +3361,6 @@ def load_sidecars(args) -> None:
             setattr(args, kind, found)
             folder = os.path.dirname(os.path.abspath(args.input)) if args.input else ""
             print(f"[sidecar] {kind}: {os.path.relpath(found, folder) if folder else found}")
-
-
-def make_sample(out_path: str, lang_code: str) -> None:
-    if lang_code == "ja":
-        chapters = [
-            ("第一章", "朝、私は目が覚めた。窓の外には<b>雪</b>が降っていた。それがすべての始まりだった。"),
-            ("第二章", "彼女は<i>静かに</i>微笑んだ。「また明日ね」とささやいた。"),
-        ]
-    elif lang_code == "zh":
-        chapters = [
-            ("第一章", "清晨，我睁开了眼睛。窗外正下着<b>雪</b>。这就是一切的开端。"),
-            ("第二章", "她<i>静静地</i>微笑着，低声说道：“明天见。”"),
-        ]
-    else:
-        chapters = [
-            ("Chapter One", "It was a dark and stormy night. <i>The wind howled</i> through the pines. She could only whisper: \"Don't go.\""),
-            ("Chapter Two", "He opened the letter with <b>trembling</b> hands and read the first line."),
-        ]
-
-    opf = """<?xml version='1.0' encoding='utf-8'?>
-<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="id" version="3.0">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:title>Sample Novel</dc:title>
-    <dc:language>{lang}</dc:language>
-    <dc:identifier id="id">sample-1</dc:identifier>
-    <meta property="dcterms:modified">1980-01-01T00:00:00Z</meta>
-  </metadata>
-  <manifest>
-    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-    <item id="css" href="style.css" media-type="text/css"/>
-    {manifest}
-  </manifest>
-  <spine>
-    {spine}
-  </spine>
-</package>"""
-
-    container = """<?xml version='1.0' encoding='utf-8'?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-  </rootfiles>
-</container>"""
-
-    def nav_doc() -> str:
-        items = "".join(
-            f'<li><a href="chap{i}.xhtml">{title}</a></li>'
-            for i, (title, _text) in enumerate(chapters, 1))
-        return ("<?xml version='1.0' encoding='utf-8'?><html "
-                "xmlns='http://www.w3.org/1999/xhtml' "
-                "xmlns:epub='http://www.idpf.org/2007/ops'><head><title>Mục lục</title></head>"
-                f'<body><nav epub:type="toc" id="toc"><ol>{items}</ol></nav></body></html>')
-
-    manifest_entries, spine_entries = [], []
-    with zipfile.ZipFile(out_path, "w") as z:
-        z.writestr(zipfile.ZipInfo("mimetype", (1980, 1, 1, 0, 0, 0)), "application/epub+zip", compress_type=zipfile.ZIP_STORED)
-        z.writestr("META-INF/container.xml", container)
-        # EPUB 3 requires exactly one manifest item with properties="nav"; it is
-        # kept OUT of the spine so the sample also exercises _localize_nav().
-        z.writestr("OEBPS/nav.xhtml", nav_doc())
-        # A stylesheet in the sample means the CI EPUBCheck run also validates
-        # the package the tool writes after appending the reading-layout CSS.
-        z.writestr("OEBPS/style.css", "body { margin: 0; }\np { text-indent: 1em; }\n")
-        for i, (title, text) in enumerate(chapters, 1):
-            fname = f"OEBPS/chap{i}.xhtml"
-            body = f"<h1>{title}</h1><p>{text}</p>"
-            xhtml = (f"<?xml version='1.0' encoding='utf-8'?><html xmlns='http://www.w3.org/1999/xhtml'>"
-                     f"<head><title>{title}</title>"
-                     f"<link rel='stylesheet' type='text/css' href='style.css'/></head>"
-                     f"<body>{body}</body></html>")
-            z.writestr(fname, xhtml)
-            manifest_entries.append(f'<item id="c{i}" href="chap{i}.xhtml" media-type="application/xhtml+xml"/>')
-            spine_entries.append(f'<itemref idref="c{i}"/>')
-        z.writestr("OEBPS/content.opf", opf.format(lang=lang_code,
-                   manifest="\n    ".join(manifest_entries), spine="\n    ".join(spine_entries)))
-
-
-def run_self_test() -> int:
-    ok = True
-
-    def check(name, cond):
-        nonlocal ok
-        print(("PASS" if cond else "FAIL") + "  " + name)
-        ok = ok and cond
-
-    raw_blocks = ["x" * 400, "y" * 500, "z" * 400]
-    soup = BeautifulSoup("<p>" + "</p><p>".join(raw_blocks) + "</p>", "html.parser")
-    blocks = list(iter_blocks(soup))
-    chunks = build_chunks(blocks, 800)
-    check("chunk respects max size", all(sum(len(b.get_text(" ", strip=False)) for b in c) <= 800 for c in chunks) and len(chunks) == 3)
-
-    inner = "Hello <i>world</i>, <b>bold</b> end."
-    text, okp = protect_inline(inner)
-    check("protect inline", okp and "[[i]]world[[/i]]" in text and "[[b]]bold[[/b]]" in text)
-    restored, okr = restore_sentinels(text)
-    check("restore inline", okr and "<i>world</i>" in restored and "<b>bold</b>" in restored)
-
-    _, ok2 = restore_sentinels("[[i]]only open")
-    check("unbalanced -> fallback", not ok2)
-
-    soup2 = BeautifulSoup("<p>weird [[b> and ]] <i>x</i><br/></p>", "html.parser")
-    block2 = soup2.find("p")
-    table2 = {}
-    text2, ok3 = protect_inline(block2.decode_contents(), table2)
-    rewrite_block(block2, text2, table2)
-    check("source brackets escaped, tags kept",
-          not ok3 and "[[b> and ]]" in block2.get_text(" ", strip=True)
-          and block2.find("i") is not None and block2.find("br") is not None)
-
-    import tempfile
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
-        f.write("Alice\tAlice\n\n# comment\nBob\tBố\n")
-    try:
-        check("glossary parse", _read_clean(f.name) == "Alice\tAlice\nBob\tBố\n")
-    finally:
-        os.unlink(f.name)
-
-    check("instructions injected",
-          "PROJECT INSTRUCTIONS" in system_prompt("en", "vi", "", "", False, "Tone: lighthearted.")
-          and "PROJECT INSTRUCTIONS" not in system_prompt("en", "vi", "", "", False)
-          and "lighthearted" in system_prompt("en", "vi", "", "", False, "Tone: lighthearted."))
-
-    ruby_html = "<ruby>文<rt>ふみ</rt><rp>(</rp></ruby>字"
-    stripped_soup = strip_furigana(ruby_html)
-    check("strip furigana", "ふみ" not in str(stripped_soup) and "文字" in str(stripped_soup))
-
-    always, phases, povs = parse_cast("# c\nA\tx\n@ch1-3\told\n@ch4+\tnew\n@ch7\tsingle\n@pov ch1-3: Kazuma (xưng tôi)\n")
-    check("cast parse with @pov", len(always) == 1 and len(phases) == 3 and len(povs) == 1)
-    full1, hint1 = cast_for_chapter(always, phases, 1, povs)
-    full4, hint4 = cast_for_chapter(always, phases, 4, povs)
-    full7, hint7 = cast_for_chapter(always, phases, 7, povs)
-    check("cast timeline and pov",
-          "old" in full1 and "A\tx" in hint1 and "Kazuma" in hint1
-          and "new" in full4 and "A\tx" in hint4 and "Kazuma" not in hint4
-          and "single" in full7 and "A\tx" in hint7
-          and "old" not in full4 and "new" not in full1)
-
-    pl = _openrouter_payload(DEFAULT_OPENROUTER_MODEL, "s", "u", 0.38, 200, False)
-    check("openrouter payload: sample params + provider lock",
-          pl["top_p"] == 0.88 and pl["frequency_penalty"] == 0.05
-          and pl["presence_penalty"] == 0.0 and pl["reasoning"] == {"enabled": False}
-          and pl["provider"] == {"order": [OPENROUTER_PROVIDER], "allow_fallbacks": False})
-
-    d_pl = _deepseek_payload("deepseek-flash", "s", "u", 0.38, 200, True)
-    check("deepseek payload: json mode + max tokens",
-          d_pl["model"] == "deepseek-flash" and d_pl["response_format"] == {"type": "json_object"}
-          and d_pl["max_tokens"] == 200)
-
-    with tempfile.TemporaryDirectory() as tmp:
-        samp = os.path.join(tmp, "s.epub")
-        make_sample(samp, "en")
-        book = read_epub(samp)
-        check("ebook read spine", len(book["spine"]) == 2)
-        out = os.path.join(tmp, "out.epub")
-        write_epub(book, out, {})
-        with zipfile.ZipFile(out) as z:
-            check("out zip valid", z.testzip() is None and z.namelist()[0] == "mimetype")
-
-    print("SELF-TEST " + ("PASSED" if ok else "FAILED"))
-    return 0 if ok else 1
 
 
 if __name__ == "__main__":

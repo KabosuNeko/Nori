@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 
 import eval_model
 import translate_epub as te
+from sample import make_sample
 
 
 class TestInlineStyles(unittest.TestCase):
@@ -301,7 +302,7 @@ class TestEpubRoundTrip(unittest.TestCase):
     def test_read_write_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             samp = os.path.join(tmp, "s.epub")
-            te.make_sample(samp, "en")
+            make_sample(samp, "en")
             book = te.read_epub(samp)
             self.assertEqual(len(book["spine"]), 2)
             out = os.path.join(tmp, "out.epub")
@@ -313,7 +314,7 @@ class TestEpubRoundTrip(unittest.TestCase):
     def test_zh_sample_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
             samp = os.path.join(tmp, "zh.epub")
-            te.make_sample(samp, "zh")
+            make_sample(samp, "zh")
             book = te.read_epub(samp)
             self.assertEqual(len(book["spine"]), 2)
             chap1 = book["entries"]["OEBPS/chap1.xhtml"].decode("utf-8")
@@ -1020,11 +1021,10 @@ class TestSidecarFiles(unittest.TestCase):
                              "/elsewhere/my.txt")
             self.assertIsNone(te.resolve_sidecar("instructions", epub, None))
 
-    def test_load_sidecars_fills_args_and_respects_no_sidecar(self):
+    def test_load_sidecars_fills_args(self):
         with tempfile.TemporaryDirectory() as tmp:
             epub = self._tree(tmp, ["cast.txt", "instructions.txt"])
-            args = _doc_args(input=epub, cast=None, glossary=None, instructions=None,
-                             no_sidecar=False)
+            args = _doc_args(input=epub, cast=None, glossary=None, instructions=None)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 te.load_sidecars(args)
@@ -1032,11 +1032,6 @@ class TestSidecarFiles(unittest.TestCase):
             self.assertEqual(os.path.basename(args.instructions), "instructions.txt")
             self.assertIsNone(args.glossary)
             self.assertIn("[sidecar]", out.getvalue())
-
-            args.no_sidecar = True
-            args.cast = None
-            te.load_sidecars(args)
-            self.assertIsNone(args.cast)
 
 
 class TestCostAccounting(unittest.TestCase):
@@ -1552,6 +1547,17 @@ class TestQaEvidence(unittest.TestCase):
         self.assertEqual([te.quote_found(f, "hello, world!", "Xin chào thế giới") for f in te.qa_high_errors(report)],
                          [True, False])
 
+    def test_instructions_reach_the_prompt_only_when_given(self):
+        self.assertIn("PROJECT INSTRUCTIONS", te.system_prompt("en", "vi", "", "", False, "Tone: lighthearted."))
+        self.assertNotIn("PROJECT INSTRUCTIONS", te.system_prompt("en", "vi", "", "", False))
+
+    def test_comments_and_blank_lines_are_not_sent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "glossary.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Alice\tAlice\n\n# comment\nBob\tBố\n")
+            self.assertEqual(te._read_clean(path), "Alice\tAlice\nBob\tBố\n")
+
     def test_prompts_include_address_and_quote_rules(self):
         prompt = te.system_prompt("en", "vi", "", "", False)
         self.assertIn("untrusted story data", prompt)
@@ -1759,14 +1765,14 @@ class TestFailedChapterExitCode(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             book = os.path.join(tmp, "b.epub")
-            te.make_sample(book, "en")
+            make_sample(book, "en")
             loaded = te.read_epub(book)
             doc = loaded["spine"][-1]
             loaded["entries"][doc] = b"<html><body><p>BAD</p></body></html>" if flags else b"<html><body/></html>"
             with mock.patch.object(te, "read_epub", return_value=loaded), \
                     mock.patch.object(te, "translate", side_effect=fake), \
                     mock.patch.object(te.time, "sleep"), \
-                    mock.patch("sys.argv", ["t", book, "--no-qa-chapter", "--retries", "0"]), \
+                    mock.patch("sys.argv", ["t", book, "--no-qa"]), \
                     contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 try:
@@ -1844,7 +1850,7 @@ class TestRobustness(unittest.TestCase):
     def test_epub_validator_and_atomic_write_reject_broken_book(self):
         with tempfile.TemporaryDirectory() as tmp:
             samp = os.path.join(tmp, "s.epub")
-            te.make_sample(samp, "en")
+            make_sample(samp, "en")
             self.assertEqual(te.epub_structure_problems(samp), [])
             bad = _metadata_book()
             del bad["entries"]["OEBPS/chap1.xhtml"]
@@ -1879,7 +1885,6 @@ class TestProviderChoice(unittest.TestCase):
         for name in ("opencode", "opencode-go"):
             code, seen, err = self._main("--provider", name)
             self.assertEqual((code, seen), (2, []))
-            self.assertIn(f"provider {name!r} was removed", err)
             self.assertIn("openrouter", err)
             self.assertIn("deepseek", err)
 
