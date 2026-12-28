@@ -126,8 +126,21 @@ y nguyên và báo dòng sai. Không sửa script để cho qua. Đại từ sai
 đưa vào bảng hỏi cuối. Sửa xong chạy lại lệnh dịch ở bước 6 để dựng lại EPUB từ cache.
 
 Lỗi kỹ thuật (thiếu thẻ, link, chương chưa dịch) thì tự sửa hoặc chạy lại. Lỗi phải
-đổi câu chữ thì ghi *vị trí / trước / đề xuất* để hỏi ở cuối. Cùng một lỗi sửa 3 lần
+đổi câu chữ thì đưa vào bảng hỏi cuối. Cùng một lỗi sửa 3 lần
 không được thì dừng và báo.
+
+## Bảng hỏi cuối
+
+Gom theo loại để người dùng duyệt cả nhóm. **Mỗi thuật ngữ hoặc kiểu lỗi một dòng**, không
+liệt kê từng chỗ:
+
+|Số|Loại|Đang là → đề xuất|Số chỗ|Ví dụ (1-2 câu, kèm chương)|
+|---|---|---|---|---|
+
+Loại: thuật ngữ, đại từ ở lời kể, câu bị động thiếu "được/bị", dịch từng chữ, sai nghĩa,
+khác. Cùng một thuật ngữ có nhiều cách dịch thì vẫn một dòng, ghi số chỗ của từng cách. Lỗi
+sai nghĩa mỗi câu một khác thì mỗi câu một dòng. Danh sách đủ từng chỗ để trong
+`books/<ten>/loi-chu.md`, để khi được duyệt thì sửa đúng nhóm đó.
 
 ## Xong
 
