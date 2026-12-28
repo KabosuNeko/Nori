@@ -1,4 +1,5 @@
 """Books, a stand-in model and command runs shared by the tests. No network, no book content."""
+
 import contextlib
 import io
 import json
@@ -76,8 +77,14 @@ class BookCase(unittest.TestCase):
         """A book whose spine is c1, c2, ... with these pages."""
         names = [f"c{i}" for i in range(1, len(pages) + 1)]
         support = Support(parse_glossary(glossary), parse_cast(cast), instructions, glossary)
-        return Job({"spine": names, "entries": {n: p.encode() for n, p in zip(names, pages)}},
-                   Backend(), src, support, self.dir / "cache", **options)
+        return Job(
+            {"spine": names, "entries": {n: p.encode() for n, p in zip(names, pages, strict=True)}},
+            Backend(),
+            src,
+            support,
+            self.dir / "cache",
+            **options,
+        )
 
     def run_command(self, main, *argv, fake=None):
         """(exit code, stdout, stderr)."""

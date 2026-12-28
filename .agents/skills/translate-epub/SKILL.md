@@ -19,7 +19,7 @@ Có đúng hai lần hỏi: một lần trước khi dịch cả cuốn, một l
 
 ## Các bước
 
-Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. `nori` dưới đây là `.venv/bin/python -m nori`.
+Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. `nori` dưới đây là `uv run nori`.
 
 **Mở phiên mới hay bị đứt giữa chừng:** `nori status books/<ten>` cho biết đang ở bước nào. Việc máy không
 tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ các bước dưới đây nhắc.
@@ -29,11 +29,11 @@ tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ c
    Rồi thử sách và backend:
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/source.epub --dry-run --out books/<ten>/dry.epub
+   uv run nori translate books/<ten>/source.epub --dry-run --out books/<ten>/dry.epub
    ```
 
    ```bash
-   .venv/bin/python -m nori translate --text "Hello world"
+   uv run nori translate --text "Hello world"
    ```
 
    - Sách không đọc được: `nori repair books/<ten>/source.epub` nói lỗi gì. Sửa trên bản chép rồi dùng bản đó
@@ -48,7 +48,7 @@ tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ c
    kể và từng nhân vật chính phải có luật cho lúc **nói một mình hoặc nghĩ trong đầu**. Rồi soi glossary:
 
    ```bash
-   .venv/bin/python -m nori terms books/<ten>
+   uv run nori terms books/<ten>
    ```
 
    Thêm mục cho thuật ngữ thật còn thiếu, sửa mục mâu thuẫn hoặc không có trong sách, bỏ qua từ thường.
@@ -56,11 +56,11 @@ tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ c
    phần này không phải dịch lại.
 
    ```bash
-   .venv/bin/python -m nori trial books/<ten>/source.epub <N> books/<ten>/trial.epub
+   uv run nori trial books/<ten>/source.epub <N> books/<ten>/trial.epub
    ```
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/trial.epub --cache-dir books/<ten>/source_vi_cache --out books/<ten>/trial_vi.epub
+   uv run nori translate books/<ten>/trial.epub --cache-dir books/<ten>/source_vi_cache --out books/<ten>/trial_vi.epub
    ```
 
    Tự đọc chương thử cạnh bản gốc. Một cặp nhân vật đổi cách xưng giữa chừng, lời thoại gán nhầm người, thuật
@@ -69,18 +69,18 @@ tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ c
    "chưa chắc" trong `context.md`. **Dừng chờ trả lời.** Áp dụng câu trả lời, chạy lại `nori terms`, rồi ghi mốc:
 
    ```bash
-   .venv/bin/python -m nori mark books/<ten> approved "<chủ sách đổi gì>"
+   uv run nori mark books/<ten> approved "<chủ sách đổi gì>"
    ```
 
    Có đổi glossary hay xưng hô thì `nori status` liệt kê chương nào đã cũ. Đưa chúng ra khỏi cache:
 
    ```bash
-   .venv/bin/python -m nori retranslate books/<ten> <số chương>
+   uv run nori retranslate books/<ten> <số chương>
    ```
 6. **Dịch cả cuốn.** Chạy nền. Đứt giữa chừng thì chạy lại đúng lệnh này, nó chỉ dịch chương thiếu.
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/source.epub --parallel 4 --out books/<ten>/translated.epub > books/<ten>/translate.log 2>&1
+   uv run nori translate books/<ten>/source.epub --parallel 4 --out books/<ten>/translated.epub > books/<ten>/translate.log 2>&1
    ```
 
    Lệnh phải kết thúc với mã 0. Mã 1 thì cuối log ghi chương nào chưa dịch và vì sao.
@@ -103,7 +103,7 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
 1. **Lint** không còn `HIGH`, trừ chỗ đang chờ hỏi:
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/source.epub --lint
+   uv run nori translate books/<ten>/source.epub --lint
    ```
 
 2. **Đọc báo cáo QA** `source_vi_cache/*.qa.json`. Đây là ý của model: báo sai khoảng một nửa, và **không bắt được xưng
@@ -116,7 +116,7 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
 3. **Rà xưng hô từng lời thoại, cả cuốn**, không chỉ đầu, giữa, cuối. Đọc `cast.txt`, rồi đi từng chương:
 
    ```bash
-   .venv/bin/python -m nori dialogue books/<ten> <số chương>
+   uv run nori dialogue books/<ten> <số chương>
    ```
 
    Lệnh in mọi lời thoại có đại từ cạnh câu gốc, `[số]` là thứ tự khối; phần cuối là chỗ lời kể có "tao", "mày".
@@ -139,14 +139,14 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
 5. Xong cả bốn, và `address.md` đủ mọi chương, thì ghi mốc:
 
    ```bash
-   .venv/bin/python -m nori mark books/<ten> reviewed
+   uv run nori mark books/<ten> reviewed
    ```
 
 **Sửa đại từ.** Không thay cả đoạn, không sửa thẳng vào file. Ghi mỗi chỗ một dòng `cụm cũ<TAB>cụm mới` vào
 `books/<ten>/fixes.tsv` rồi chạy:
 
 ```bash
-.venv/bin/python -m nori pronouns <file .html trong source_vi_cache> books/<ten>/fixes.tsv
+uv run nori pronouns <file .html trong source_vi_cache> books/<ten>/fixes.tsv
 ```
 
 Chữ ngoài ngoặc kép, thẻ, hay từ không phải đại từ bị đổi thì nó giữ nguyên file và báo dòng sai. Sửa xong chạy

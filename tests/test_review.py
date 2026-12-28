@@ -1,4 +1,5 @@
 """The automatic retry of damage, and the model's review that is only a report."""
+
 import json
 import re
 import unittest
@@ -10,7 +11,6 @@ from nori import check, review
 from nori.files import read_json, write_json, write_text
 from nori.model import BackendError
 from nori.review import quote_found, read_errors, refuse_answer, review_chapter
-
 
 
 class ReviewCase(BookCase):
@@ -49,8 +49,10 @@ class TestRetry(ReviewCase):
         self.assertEqual(len(self.fake.sent), 3)
 
     def test_an_answer_that_is_no_better_is_refused_and_not_paid_for_again(self):
-        for reply, why in ((lambda blocks: json.dumps({"t": blocks}), "còn 1 lỗi"),
-                           (lambda blocks: json.dumps({"t": ["Đêm"]}), "mất dấu kết câu|dài ngắn")):
+        for reply, why in (
+            (lambda blocks: json.dumps({"t": blocks}), "còn 1 lỗi"),
+            (lambda blocks: json.dumps({"t": ["Đêm"]}), "mất dấu kết câu|dài ngắn"),
+        ):
             with self.subTest(why):
                 self.setUp()
                 html, notes = self.review(self.HALF, fake=FakeModel(reply=reply))
@@ -79,17 +81,24 @@ class TestRetry(ReviewCase):
     def test_reasons_to_refuse_a_block(self):
         source, before = "He said [[#0 img]] “go on now, please”.", "Anh nói “đi tiếp đi nào”."
         self.assertEqual(refuse_answer(source, "Anh bảo [[#0 img]] “đi tiếp nào em”.", before), "")
-        for answer, reason in (("", "trống"), ("Anh bảo “đi tiếp nào em”.", "ảnh"),
-                               ("[[#0 img]] [[i]]Anh bảo “đi tiếp”.", "thẻ"), ("[[#0 img]] “雪 đi tiếp nào”.", "chữ gốc"),
-                               ("[[#0 img]] “Đi”.", "dài ngắn"), ("[[#0 img]] Anh bảo đi tiếp đi nào.", "ngoặc"),
-                               ("[[#0 img]] “đi tiếp đi nào” nhé", "dấu kết câu")):
+        for answer, reason in (
+            ("", "trống"),
+            ("Anh bảo “đi tiếp nào em”.", "ảnh"),
+            ("[[#0 img]] [[i]]Anh bảo “đi tiếp”.", "thẻ"),
+            ("[[#0 img]] “雪 đi tiếp nào”.", "chữ gốc"),
+            ("[[#0 img]] “Đi”.", "dài ngắn"),
+            ("[[#0 img]] Anh bảo đi tiếp đi nào.", "ngoặc"),
+            ("[[#0 img]] “đi tiếp đi nào” nhé", "dấu kết câu"),
+        ):
             self.assertIn(reason, refuse_answer(source, answer, before) or "-", answer)
         self.assertEqual(refuse_answer("* * *", "hết", "* * *"), "mất ngắt cảnh")
 
 
 class TestReport(ReviewCase):
     def errors(self, *pairs, kind="PRONOUN"):
-        return json.dumps({"errors": [{"severity": "HIGH", "type": kind, "src": s, "dst": d, "detail": ""} for s, d in pairs]})
+        return json.dumps(
+            {"errors": [{"severity": "HIGH", "type": kind, "src": s, "dst": d, "detail": ""} for s, d in pairs]}
+        )
 
     def test_a_finding_never_changes_the_translation(self):
         fake = FakeModel(review=self.errors(("I said hello to her.", "Tôi chào cô ấy."), ("not in the book", "x")))
@@ -113,7 +122,9 @@ class TestReport(ReviewCase):
         self.assertTrue((self.cache / "c1.lint.json").exists())
 
     def test_quotes_survive_other_punctuation_and_missing_readings(self):
-        self.assertTrue(quote_found({"src": "Hello,   World - all!", "dst": "Xin chào"}, "hello, world, all.", "Xin chào"))
+        self.assertTrue(
+            quote_found({"src": "Hello,   World - all!", "dst": "Xin chào"}, "hello, world, all.", "Xin chào")
+        )
         self.assertFalse(quote_found({"src": "", "dst": ""}, "a", "b"))
         fake = FakeModel(review=self.errors(("漢字を読む。", "Đọc sai.")))
         self.review("<p>Đọc sai.</p>", "<p><ruby>漢字<rt>かんじ</rt></ruby>を読む。</p>", fake, src="ja")

@@ -1,4 +1,5 @@
 """glossary.txt, cast.txt and instructions.txt, found beside the book."""
+
 from __future__ import annotations
 
 import re
@@ -57,8 +58,11 @@ class Support:
 
 def clean_lines(text: str) -> list:
     """(line number, line) without blank lines and '#' comments."""
-    return [(n, line.rstrip()) for n, line in enumerate(text.splitlines(), 1)
-            if line.strip() and not line.lstrip().startswith("#")]
+    return [
+        (n, line.rstrip())
+        for n, line in enumerate(text.splitlines(), 1)
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
 
 
 def parse_glossary(text: str) -> list:
@@ -105,10 +109,17 @@ def load_support(book: Path) -> Support:
         found = [p for p in (book.with_name(f"{book.stem}.{kind}.txt"), book.with_name(f"{kind}.txt")) if p.is_file()]
         texts[kind] = found[0].read_text(encoding="utf-8") if found else ""
         files += found[:1]
+
     def cleaned(kind):
         return "".join(line + "\n" for _, line in clean_lines(texts[kind]))
-    return Support(parse_glossary(texts["glossary"]), parse_cast(texts["cast"]), cleaned("instructions"),
-                   cleaned("glossary"), files)
+
+    return Support(
+        parse_glossary(texts["glossary"]),
+        parse_cast(texts["cast"]),
+        cleaned("instructions"),
+        cleaned("glossary"),
+        files,
+    )
 
 
 def term_pattern(term: str) -> str:
@@ -143,6 +154,9 @@ def cast_hint(rules: str, chunk_text: str) -> str:
     Chinese source and the whole cast is kept; add source spellings to the cast if that costs too much.
     """
     lines = [line for line in rules.split("\n") if line.strip()]
-    named = [line for line in lines if "\t" in line and any(
-        len(word) >= 3 and word in chunk_text for word in line.split("\t", 1)[0].split())]
+    named = [
+        line
+        for line in lines
+        if "\t" in line and any(len(word) >= 3 and word in chunk_text for word in line.split("\t", 1)[0].split())
+    ]
     return " ".join(line for line in lines if not named or "\t" not in line or line in named)

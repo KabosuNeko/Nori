@@ -36,6 +36,7 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 - File không đọc hay ghi được thì để lỗi bay lên `__main__.call`: nó in một dòng `LỖI` và trả mã 1. Chỉ bắt lại
   để thêm bước kế. Gọi sai thì `parser.error`, mã 2.
 - Output cho agent: ngắn, mã thoát đúng, lỗi thì nói sai gì, ở đâu, làm gì tiếp.
+- Tắt một luật của ruff hay ty (`noqa`, `ty: ignore`, `pyproject.toml`) thì ghi lý do ngay cạnh.
 - Test không cần mạng, key hay sách thật. `helpers.FakeModel` thay cho model.
 
 ## Đừng phá
@@ -65,19 +66,23 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 ## Gate
 
 ```bash
-.venv/bin/python -m unittest discover -s tests
+uv run ruff check && uv run ruff format --check && uv run ty check
 ```
 
 ```bash
-.venv/bin/python tests/sample.py en sample_en.epub && .venv/bin/python -m nori translate sample_en.epub --dry-run --out /tmp/test.epub
+uv run python -m unittest discover -s tests
 ```
 
-CI chạy thêm EPUBCheck cho sách mẫu, bản dry-run, và bản dịch bằng model giả: đường ghép thẻ chỉ chạy ở
+```bash
+uv run python tests/sample.py en sample_en.epub && uv run nori translate sample_en.epub --dry-run --out /tmp/test.epub
+```
+
+CI chạy đúng các lệnh này, thêm EPUBCheck cho sách mẫu, bản dry-run, và bản dịch bằng model giả: đường ghép thẻ chỉ chạy ở
 bản cuối. Sửa `tests/sample.py` thì chạy EPUBCheck trước khi commit.
 
 Đổi model mặc định, prompt hay thông số thì đo bằng model thật trước và sau (tốn tiền, không chạy trong
 CI), rồi tăng `PROMPT_VERSION` nếu request đổi:
 
 ```bash
-.venv/bin/python tests/eval_model.py --provider openrouter --runs 3
+uv run python tests/eval_model.py --provider openrouter --runs 3
 ```

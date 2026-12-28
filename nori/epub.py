@@ -1,4 +1,5 @@
 """Read, check and write an EPUB package."""
+
 from __future__ import annotations
 
 import os
@@ -7,6 +8,7 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 from urllib.parse import unquote
 
 from nori.files import FILE_ERRORS, replace
@@ -33,37 +35,57 @@ def read_epub(path) -> dict:
     opf_name, package = _package(entries)
     base = posixpath.dirname(opf_name)
     manifest = {item.get("id"): item.get("href") for item in package.iterfind("{*}manifest/{*}item")}
-    spine = [resolve_href(base, manifest[ref.get("idref")]) for ref in package.iterfind("{*}spine/{*}itemref")
-             if manifest.get(ref.get("idref"))]
+    spine = [
+        resolve_href(base, manifest[ref.get("idref")])
+        for ref in package.iterfind("{*}spine/{*}itemref")
+        if manifest.get(ref.get("idref"))
+    ]
 
     if not spine:
         raise ValueError("EPUB không có trang nào trong spine")
 
     def text(name):
         return " ".join((package.findtext(f"{{*}}metadata/{{*}}{name}") or "").split())
-    return {"entries": entries, "spine": spine, "opf_name": opf_name, "lang": text("language")[:2].lower(),
-            "title": text("title")}
+
+    return {
+        "entries": entries,
+        "spine": spine,
+        "opf_name": opf_name,
+        "lang": text("language")[:2].lower(),
+        "title": text("title"),
+    }
 
 
 def _package(entries: dict) -> tuple:
     """(name, root) of the OPF."""
     try:
         container = ET.fromstring(entries["META-INF/container.xml"])
-        name = container.find(".//{*}rootfile").get("full-path")
+        rootfile = container.find(".//{*}rootfile")
+        if rootfile is None:
+            raise ValueError("không phải EPUB: container.xml không trỏ tới file OPF nào")
+        name = rootfile.get("full-path", "")
         return name, ET.fromstring(entries[name])
     except KeyError as e:
         raise ValueError(f"không phải EPUB: thiếu {e.args[0]}") from None
-    except AttributeError:
-        raise ValueError("không phải EPUB: container.xml không trỏ tới file OPF nào") from None
     except ET.ParseError as e:
         raise ValueError(f"không phải EPUB: container.xml hoặc OPF hỏng, {e}") from None
 
 
 # Superset codecs: books labelled gb2312 or shift_jis routinely use characters outside them.
-_CODECS = {"gb2312": "gb18030", "gbk": "gb18030", "shift_jis": "cp932", "shift-jis": "cp932", "sjis": "cp932",
-           "utf8": "utf-8", "iso-8859-1": "cp1252", "us-ascii": "utf-8", "ascii": "utf-8"}
-_DECLARED_RE = re.compile(r"""(<\?xml\b[^>]*?\bencoding\s*=\s*["'])([\w.:-]+)|(<meta\b[^>]*?\bcharset\s*=\s*["']?)([\w.:-]+)""",
-                          re.IGNORECASE)
+_CODECS = {
+    "gb2312": "gb18030",
+    "gbk": "gb18030",
+    "shift_jis": "cp932",
+    "shift-jis": "cp932",
+    "sjis": "cp932",
+    "utf8": "utf-8",
+    "iso-8859-1": "cp1252",
+    "us-ascii": "utf-8",
+    "ascii": "utf-8",
+}
+_DECLARED_RE = re.compile(
+    r"""(<\?xml\b[^>]*?\bencoding\s*=\s*["'])([\w.:-]+)|(<meta\b[^>]*?\bcharset\s*=\s*["']?)([\w.:-]+)""", re.IGNORECASE
+)
 
 
 def decode_page(data: bytes) -> str:
@@ -82,11 +104,13 @@ def decode_page(data: bytes) -> str:
         as_utf8 = None
     if codec == "utf-8":
         if as_utf8 is None:
-            raise ValueError("không phải UTF-8" + (" như đã khai báo" if declared else ", và trang không khai báo bảng mã"))
+            raise ValueError(
+                "không phải UTF-8" + (" như đã khai báo" if declared else ", và trang không khai báo bảng mã")
+            )
         return as_utf8
     try:
         text = data.decode(codec)
-    except (LookupError, UnicodeDecodeError):
+    except LookupError, UnicodeDecodeError:
         raise ValueError(f"không đọc được bằng bảng mã đã khai báo {name}") from None
     if as_utf8 is not None and as_utf8 != text and "\x1b" not in as_utf8:
         raise ValueError(f"khai báo {name} nhưng đọc bằng UTF-8 cũng được")
@@ -111,12 +135,15 @@ def normalize_encoding(book: dict) -> None:
             continue
         # A UTF-8 page keeps its bytes; any other label would be wrong once the page is Vietnamese.
         head = _DECLARED_RE.sub(
-            lambda m: m[0] if (m[2] or m[4]).lower() == "utf-8" else (m[1] or m[3]) + "utf-8", text[:2048])
+            lambda m: m[0] if (m[2] or m[4]).lower() == "utf-8" else (m[1] or m[3]) + "utf-8", text[:2048]
+        )
         converted = (head + text[2048:]).encode("utf-8")
         if converted != data:
             book["entries"][name] = converted
     if uncertain:
-        raise ValueError("không chắc bảng mã, sửa khai báo encoding trong bản chép rồi chạy lại: " + "; ".join(uncertain))
+        raise ValueError(
+            "không chắc bảng mã, sửa khai báo encoding trong bản chép rồi chạy lại: " + "; ".join(uncertain)
+        )
 
 
 def is_safe_name(name: str) -> bool:
@@ -146,30 +173,38 @@ def structure_problems(path) -> list:
         return [*problems, str(e)]
     base = posixpath.dirname(opf_name)
     manifest = {item.get("id"): item.get("href") or "" for item in package.iterfind("{*}manifest/{*}item")}
-    problems += [f"manifest ghi {href} nhưng sách không có file đó" for href in manifest.values()
-                 if not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", href) and resolve_href(base, href) not in entries]
-    problems += [f"spine trỏ tới id không có trong manifest: {ref.get('idref')}"
-                 for ref in package.iterfind("{*}spine/{*}itemref") if ref.get("idref") not in manifest]
+    problems += [
+        f"manifest ghi {href} nhưng sách không có file đó"
+        for href in manifest.values()
+        if not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", href) and resolve_href(base, href) not in entries
+    ]
+    problems += [
+        f"spine trỏ tới id không có trong manifest: {ref.get('idref')}"
+        for ref in package.iterfind("{*}spine/{*}itemref")
+        if ref.get("idref") not in manifest
+    ]
     return problems
 
 
 def write_epub(book: dict, out, changed: dict) -> None:
     """Write beside `out`, check the result, then move it into place."""
-    folder = os.path.dirname(os.path.abspath(out))
-    os.makedirs(folder, exist_ok=True)
+    folder = Path(out).absolute().parent
+    folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-epub-", suffix=".epub", dir=folder)
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             for name in sorted(book["entries"], key=lambda name: name != "mimetype"):
                 # A fixed date: the same book gives the same file.
-                z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), changed.get(name, book["entries"][name]),
-                           compress_type=zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED)
+                z.writestr(
+                    zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)),
+                    changed.get(name, book["entries"][name]),
+                    compress_type=zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED,
+                )
         problems = structure_problems(tmp)
         if problems:
             raise ValueError("gói EPUB hỏng: " + "; ".join(problems))
         replace(tmp, out)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        Path(tmp).unlink(missing_ok=True)
         raise

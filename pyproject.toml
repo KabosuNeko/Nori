@@ -1,0 +1,36 @@
+[project]
+name = "nori"
+version = "0.1.0"
+description = "Bộ hướng dẫn và công cụ để agent làm trọn một ebook tiếng Việt cho máy đọc Boox Poke 6"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = ["beautifulsoup4>=4.12"]
+
+[project.optional-dependencies]
+pdf = ["ebooklib", "pymupdf"]
+
+[project.scripts]
+nori = "nori.__main__:main"
+
+[dependency-groups]
+dev = ["ruff", "ty"]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PTH", "RUF"]
+# They call Vietnamese letters and curly quotes look-alikes of ASCII.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[[tool.ty.overrides]]
+include = ["tests/**"]
+# soup.p, re.search() and the like: a None there already fails the test, with a clear error.
+rules = { missing-union-attribute = "ignore", not-subscriptable = "ignore" }

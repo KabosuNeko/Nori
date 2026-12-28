@@ -1,4 +1,5 @@
 """The skills stay loadable by both agents and their helper keeps cache names stable."""
+
 import collections
 import os
 import re
@@ -9,8 +10,9 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from nori import epub, punctuation
 from sample import make_sample
+
+from nori import epub, punctuation
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents" / "skills"
@@ -28,14 +30,21 @@ class TestSkills(unittest.TestCase):
 
     def test_every_command_in_the_guides_exists(self):
         guides = [ROOT / "AGENTS.md", ROOT / "README.md", *ROOT.glob("docs/*.md"), *SKILLS.glob("*/*.md")]
+        guides += [ROOT / "tests" / "eval_model.py", *ROOT.glob("nori/*.py")]  # they also tell the agent what to run
         used = {}
         for guide in guides:
-            for name, rest in re.findall(r"(?:-m nori|`nori) ([a-z]+)([^\n`]*)", guide.read_text(encoding="utf-8")):
+            text = guide.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"-m nori|\.venv/bin|pip install", guide)
+            for name, rest in re.findall(r"(?:uv run nori|`nori) ([a-z]+)([^\n`]*)", text):
                 used.setdefault(name, set()).update(re.findall(r"--[a-z-]+", rest))
         self.assertGreater(len(used), 8)
         for name, flags in used.items():
-            done = subprocess.run([sys.executable, "-m", "nori", name, "--help"], capture_output=True, text=True,
-                                  env={**os.environ, "COLUMNS": "200"})
+            done = subprocess.run(
+                [sys.executable, "-m", "nori", name, "--help"],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "COLUMNS": "200"},
+            )
             if name == "pdf" and "pymupdf" in done.stderr:
                 continue  # its packages are optional
             self.assertEqual(done.returncode, 0, name)
@@ -45,7 +54,7 @@ class TestSkills(unittest.TestCase):
 
     def test_trial_epub_keeps_the_first_chapters_and_their_names(self):
         with tempfile.TemporaryDirectory() as tmp:
-            src, out = os.path.join(tmp, "a.epub"), os.path.join(tmp, "b.epub")
+            src, out = Path(tmp, "a.epub"), Path(tmp, "b.epub")
             make_sample(src, "en")
             cmd = [sys.executable, "-m", "nori", "trial", src, "1", out]
             subprocess.run(cmd, check=True, capture_output=True)
@@ -54,52 +63,62 @@ class TestSkills(unittest.TestCase):
 
     def test_check_script_packs_and_fails_on_lost_text(self):
         with tempfile.TemporaryDirectory() as tmp:
-            src = os.path.join(tmp, "source.epub")
+            src = Path(tmp, "source.epub")
             make_sample(src, "en")
             with zipfile.ZipFile(src) as z:
-                z.extractall(os.path.join(tmp, "work"))
-            os.mkdir(os.path.join(tmp, "screenshots"))
-            old_shot = os.path.join(tmp, "screenshots", "01-cu.png")
-            open(old_shot, "w").close()
+                z.extractall(Path(tmp, "work"))
+            Path(tmp, "screenshots").mkdir()
+            old_shot = Path(tmp, "screenshots", "01-cu.png")
+            old_shot.touch()
             env = {**os.environ, "PATH": ""}  # no epubcheck: must not count as passed
             done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp], capture_output=True, text=True, env=env)
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("KHỚP", done.stdout)
             self.assertIn("EPUBCheck: CHƯA CHẠY", done.stdout)
-            self.assertFalse(os.path.exists(old_shot))
-            with zipfile.ZipFile(os.path.join(tmp, "formatted.epub")) as z:
+            self.assertFalse(old_shot.exists())
+            with zipfile.ZipFile(Path(tmp, "formatted.epub")) as z:
                 first = z.infolist()[0]
             self.assertEqual((first.filename, first.compress_type), ("mimetype", zipfile.ZIP_STORED))
             self.assertIn("Bố cục: ĐẠT", done.stdout)
             before = Path(tmp, "formatted.epub").read_bytes()
             chapter = Path(tmp, "work", "OEBPS", "chap1.xhtml")
-            chapter.write_text(chapter.read_text(encoding="utf-8").replace("stormy ", "").replace(
-                "</h1>", " khác</h1><p>* * *</p><p class='br'>* * *</p><p>&#160;</p>"), encoding="utf-8")
+            chapter.write_text(
+                chapter.read_text(encoding="utf-8")
+                .replace("stormy ", "")
+                .replace("</h1>", " khác</h1><p>* * *</p><p class='br'>* * *</p><p>&#160;</p>"),
+                encoding="utf-8",
+            )
             done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp], capture_output=True, text=True, env=env)
             self.assertIn("LỆCH", done.stdout)
             self.assertIn("ngắt cảnh chưa có class br: 1", done.stdout)
             self.assertIn("đoạn trống: 1", done.stdout)
             self.assertIn("tiêu đề không có trong mục lục: Chapter One khác", done.stdout)
             self.assertNotEqual(before, Path(tmp, "formatted.epub").read_bytes())
-            done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp, "--accept-layout", "OEBPS/a.xhtml"], capture_output=True,
-                                  text=True, env=env)
+            done = subprocess.run(
+                [sys.executable, "-m", "nori", "pack", tmp, "--accept-layout", "OEBPS/a.xhtml"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
             self.assertIn("Bố cục: ĐẠT, 3 chỗ đã giải thích", done.stdout)
             self.assertIn("LỆCH", done.stdout)
 
     def test_exact_punctuation_step(self):
         """After punctuation, only that tool's own changes may separate the book from its source."""
-        head = "<h4>1. Mở đầu</h4><p>Cậu nói:\"Thật à ? \" rồi đi...</p>"
+        head = '<h4>1. Mở đầu</h4><p>Cậu nói:"Thật à ? " rồi đi...</p>'
         good = "<h1>1. Mở đầu</h1><p>Cậu nói: “Thật à?” rồi đi…</p>"
         exact = "So dấu câu chính xác: "
-        cases = ((good, "ĐẠT", "ĐẠT"),
-                 (good.replace("à?", "à"), "LỆCH", "LỆCH"),
-                 (good.replace("1. Mở", "1 Mở"), "LỆCH", "LỆCH"),
-                 # Only the exact step sees these.
-                 (good.replace("“Thật", "”Thật"), "ĐẠT", "LỆCH"),
-                 (good.replace("nói: “", "nói:“"), "ĐẠT", "LỆCH"),
-                 (good.replace("đi…", "đi.."), "ĐẠT", "LỆCH"))
+        cases = (
+            (good, "ĐẠT", "ĐẠT"),
+            (good.replace("à?", "à"), "LỆCH", "LỆCH"),
+            (good.replace("1. Mở", "1 Mở"), "LỆCH", "LỆCH"),
+            # Only the exact step sees these.
+            (good.replace("“Thật", "”Thật"), "ĐẠT", "LỆCH"),
+            (good.replace("nói: “", "nói:“"), "ĐẠT", "LỆCH"),
+            (good.replace("đi…", "đi.."), "ĐẠT", "LỆCH"),
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            src = os.path.join(tmp, "source.epub")
+            src = Path(tmp, "source.epub")
             make_sample(src, "en")
             with zipfile.ZipFile(src) as z:
                 entries = {n: z.read(n) for n in z.namelist()}
@@ -107,9 +126,13 @@ class TestSkills(unittest.TestCase):
             start, end = page.index("<body>") + 6, page.index("</body>")
 
             def with_body(body):
-                return {**entries, "OEBPS/chap1.xhtml": (page[:start] + body + page[end:]).encode(),
-                        # The untouched chapter would need the tool's own changes too.
-                        "OEBPS/chap2.xhtml": page.encode()[:start] + b"<p>Xong.</p>" + page.encode()[end:]}
+                return {
+                    **entries,
+                    "OEBPS/chap1.xhtml": (page[:start] + body + page[end:]).encode(),
+                    # The untouched chapter would need the tool's own changes too.
+                    "OEBPS/chap2.xhtml": page.encode()[:start] + b"<p>Xong.</p>" + page.encode()[end:],
+                }
+
             with zipfile.ZipFile(src, "w") as z:
                 for name, data in with_body(head).items():
                     z.writestr(name, data)
@@ -119,8 +142,12 @@ class TestSkills(unittest.TestCase):
                         path = Path(tmp, "work", name)
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.write_bytes(data)
-                    done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp, "--punctuation-fixed"],
-                                         capture_output=True, text=True, env={**os.environ, "PATH": ""})
+                    done = subprocess.run(
+                        [sys.executable, "-m", "nori", "pack", tmp, "--punctuation-fixed"],
+                        capture_output=True,
+                        text=True,
+                        env={**os.environ, "PATH": ""},
+                    )
                     self.assertIn(f"(bỏ qua dấu câu): {loose}", done.stdout)
                     self.assertIn(exact + strict, done.stdout)
 
@@ -129,8 +156,8 @@ class TestSkills(unittest.TestCase):
             '"Ừ ... đi , nhé." Rồi thôi.': "“Ừ… đi, nhé.” Rồi thôi.",
             'Anh nói:"Ừ."Rồi\xa0 thôi. ': "Anh nói: “Ừ.” Rồi thôi.",
             '"Đi đi. " cậu nói': "“Đi đi.” cậu nói",
-            'cô viết.” Vì vậy, đi thôi.”': "cô viết. “Vì vậy, đi thôi.”",
-            'cô nói ”Đi”, rồi về.': "cô nói “Đi”, rồi về.",
+            "cô viết.” Vì vậy, đi thôi.”": "cô viết. “Vì vậy, đi thôi.”",
+            "cô nói ”Đi”, rồi về.": "cô nói “Đi”, rồi về.",
             "để tâm.Thậm chí": "để tâm. Thậm chí",
             "vui :3, hết rồi :v": "vui :3, hết rồi :v",
             "xem www.abc.com lúc 7:30, giá 3.5": "xem www.abc.com lúc 7:30, giá 3.5",
@@ -162,12 +189,13 @@ class TestSkills(unittest.TestCase):
         self.assertEqual(soup.p.get_text(), "“Đi”, cô nói. “Về đi")
 
     def run_script(self, name, *args):
-        return subprocess.run([sys.executable, "-m", "nori", name, *map(str, args)],
-                              capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-m", "nori", name, *map(str, args)], capture_output=True, text=True)
 
     def test_address_fix_touches_only_pronouns_inside_quotes(self):
-        page = ("<html><body><p>Tôi đáp, “Nhà tôi <i>xa</i> lắm.” Và giờ tôi lại thấy đói.</p>"
-                "<p><i>Tôi mệt.</i></p></body></html>")
+        page = (
+            "<html><body><p>Tôi đáp, “Nhà tôi <i>xa</i> lắm.” Và giờ tôi lại thấy đói.</p>"
+            "<p><i>Tôi mệt.</i></p></body></html>"
+        )
         cases = (
             ("“Nhà tôi", "“Nhà tao", 0, "Nhà tao <i>xa</i> lắm.” Và giờ tôi"),
             # The whole paragraph was replaced and the narration went with it.
@@ -193,14 +221,19 @@ class TestSkills(unittest.TestCase):
                         self.assertIn(expected, after)
 
     def test_repeated_terms_missing_from_the_glossary_are_listed(self):
-        body = ("<p>Healing magic is rare. " + "She studied magic daily. " * 6 + "The Saintess smiled. " * 5
-                + "He saw the Saintess again. " * 5 + "A mage waved.</p>")
+        body = (
+            "<p>Healing magic is rare. "
+            + "She studied magic daily. " * 6
+            + "The Saintess smiled. " * 5
+            + "He saw the Saintess again. " * 5
+            + "A mage waved.</p>"
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            make_sample(os.path.join(tmp, "source.epub"), "en")
-            with zipfile.ZipFile(os.path.join(tmp, "source.epub")) as z:
+            make_sample(Path(tmp, "source.epub"), "en")
+            with zipfile.ZipFile(Path(tmp, "source.epub")) as z:
                 entries = {n: z.read(n) for n in z.namelist()}
             entries["OEBPS/chap1.xhtml"] = f"<html><body>{body}</body></html>".encode()
-            with zipfile.ZipFile(os.path.join(tmp, "source.epub"), "w") as z:
+            with zipfile.ZipFile(Path(tmp, "source.epub"), "w") as z:
                 for name, data in entries.items():
                     z.writestr(name, data)
             glossary = Path(tmp, "glossary.txt")
@@ -215,10 +248,13 @@ class TestSkills(unittest.TestCase):
 
     def test_unused_and_conflicting_glossary_lines_are_listed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            make_sample(os.path.join(tmp, "source.epub"), "en")
+            make_sample(Path(tmp, "source.epub"), "en")
             Path(tmp, "glossary.txt").write_text(
-                "night\tđêm\nnight\tban đêm\nDragonn\tRồng\nwind\tgió|phong\tforbidden\n", encoding="utf-8")
-            out = subprocess.run([sys.executable, "-m", "nori", "terms", tmp], capture_output=True, text=True, check=True).stdout
+                "night\tđêm\nnight\tban đêm\nDragonn\tRồng\nwind\tgió|phong\tforbidden\n", encoding="utf-8"
+            )
+            out = subprocess.run(
+                [sys.executable, "-m", "nori", "terms", tmp], capture_output=True, text=True, check=True
+            ).stdout
         self.assertIn("night: đêm / ban đêm", out)
         self.assertIn("Dragonn", out)
         self.assertNotIn("wind", out)

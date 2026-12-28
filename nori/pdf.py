@@ -1,11 +1,12 @@
 """Chuyển PDF có chữ thành EPUB thô, để format sau.
 
-    python -m nori pdf sach.pdf                  # tạo sach.epub
-    python -m nori pdf sach.pdf -o source.epub
-    python -m nori pdf thu_muc/ -o truyen.epub   # mỗi PDF trong thư mục là một chương
+    uv run nori pdf sach.pdf                  # tạo sach.epub
+    uv run nori pdf sach.pdf -o source.epub
+    uv run nori pdf thu_muc/ -o truyen.epub   # mỗi PDF trong thư mục là một chương
 
-Không ghi đè file đã có. Cần cài thêm: .venv/bin/pip install pymupdf ebooklib
+Không ghi đè file đã có. Cần cài thêm: uv sync --extra pdf
 """
+
 import argparse
 import collections
 import html
@@ -15,14 +16,16 @@ import statistics
 import sys
 import tempfile
 import uuid
+from pathlib import Path
 
+from nori.compare import shared_start
 from nori.files import replace
 
 try:
     import pymupdf
     from ebooklib import epub
 except ModuleNotFoundError as e:
-    sys.exit(f"LỖI: thiếu {e.name}. Cài một lần: .venv/bin/pip install pymupdf ebooklib")
+    sys.exit(f"LỖI: thiếu {e.name}. Cài một lần: uv sync --extra pdf")
 
 
 def natural_key(name: str) -> list:
@@ -30,23 +33,33 @@ def natural_key(name: str) -> list:
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
 
 
-def list_pdfs(directory: str) -> list:
-    return sorted(
-        (os.path.join(directory, f) for f in os.listdir(directory) if f.lower().endswith(".pdf")),
-        key=natural_key,
-    )
+def list_pdfs(directory: Path) -> list:
+    return sorted((f for f in directory.iterdir() if f.suffix.lower() == ".pdf"), key=lambda f: natural_key(f.name))
 
 
 _GENERIC_SERIES_LABELS = {
-    "hồi", "chương", "phần", "kết", "tập", "quyển",
-    "chapter", "chap", "part", "volume", "vol", "book",
+    "hồi",
+    "chương",
+    "phần",
+    "kết",
+    "tập",
+    "quyển",
+    "chapter",
+    "chap",
+    "part",
+    "volume",
+    "vol",
+    "book",
 }
 
 
 def _valid_series_label(label: str) -> bool:
-    return (len(label) >= 2 and not label.isdigit()
-            and label.casefold() not in _GENERIC_SERIES_LABELS
-            and bool(re.search(r"[^\W\d_]", label, re.UNICODE)))
+    return (
+        len(label) >= 2
+        and not label.isdigit()
+        and label.casefold() not in _GENERIC_SERIES_LABELS
+        and bool(re.search(r"[^\W\d_]", label, re.UNICODE))
+    )
 
 
 def common_suffix(names: list) -> str:
@@ -60,10 +73,10 @@ def common_suffix(names: list) -> str:
     if len(names) < 2:
         return ""
     rev = [n[::-1] for n in names]
-    suffix = os.path.commonprefix(rev)[::-1].strip(" _-–")
+    suffix = rev[0][: shared_start(*rev)][::-1].strip(" _-–")
     if suffix and _valid_series_label(suffix):
         return suffix
-    prefix = os.path.commonprefix(names)
+    prefix = names[0][: shared_start(*names)]
     prefix = re.sub(r"[\s_\-–]*\d+\s*$", "", prefix).strip(" _-–")
     return prefix if _valid_series_label(prefix) else ""
 
@@ -77,7 +90,7 @@ def _strip_series_label(text: str, label: str) -> str:
         if not head or not head[-1].isalnum():
             return head.strip(" _-–")
     if text.startswith(label):
-        tail = text[len(label):]
+        tail = text[len(label) :]
         if not tail or not tail[0].isalnum():
             return tail.strip(" _-–")
     return text
@@ -115,7 +128,7 @@ def _line_from_chars(chars: list) -> str:
     return "".join(out)
 
 
-def extract_pages(pdf_path: str) -> list:
+def extract_pages(pdf_path: Path) -> list:
     """Text of every page; an empty page stays as "" so bookmarks keep pointing at the right one."""
     pages = []
     with pymupdf.open(pdf_path) as doc:
@@ -144,21 +157,23 @@ def strip_repeated_lines(pages: list) -> list:
     Only the first and last two lines of a page count. A short file needs just two
     pages to agree, and a short reply inside the pages would be lost.
     """
+
     def edge_rows(lines: list) -> set:
         rows = [i for i, ln in enumerate(lines) if ln.strip()]
         return set(rows[:2] + rows[-2:])
 
     split = [text.splitlines() for text in pages]
     edges = [edge_rows(lines) for lines in split]
-    counts = collections.Counter(
-        ln for lines, rows in zip(split, edges) for ln in {lines[i] for i in rows})
+    counts = collections.Counter()
+    for lines, rows in zip(split, edges, strict=True):
+        counts.update({lines[i] for i in rows})
     threshold = max(2, int(len(pages) * 0.3))
     repeated = {line for line, n in counts.items() if n >= threshold}
     if not repeated:
         return pages
     return [
         "\n".join(ln for i, ln in enumerate(lines) if i not in rows or ln not in repeated)
-        for lines, rows in zip(split, edges)
+        for lines, rows in zip(split, edges, strict=True)
     ]
 
 
@@ -173,24 +188,24 @@ def split_by_toc(toc: list, pages: list) -> list:
         return []
     starts.sort(key=lambda s: s[1])
     chapters = []
-    if any(pages[:starts[0][1]]):
-        chapters.append(("Mở đầu", pages[:starts[0][1]]))
+    if any(pages[: starts[0][1]]):
+        chapters.append(("Mở đầu", pages[: starts[0][1]]))
     for i, (name, start) in enumerate(starts):
         end = starts[i + 1][1] if i + 1 < len(starts) else len(pages)
         chapters.append((name, pages[start:end]))
     return chapters
 
 
-def pdf_metadata(pdf_path: str) -> dict:
+def pdf_metadata(pdf_path: Path) -> dict:
     with pymupdf.open(pdf_path) as doc:
         meta = doc.metadata or {}
     return {
-        "title": (meta.get("title") or "").strip() or os.path.splitext(os.path.basename(pdf_path))[0],
+        "title": (meta.get("title") or "").strip() or pdf_path.stem,
         "author": (meta.get("author") or "").strip(),
     }
 
 
-def render_cover(pdf_path: str) -> bytes | None:
+def render_cover(pdf_path: Path) -> bytes | None:
     """The first page as PNG; a book without a cover is better than no book."""
     try:
         with pymupdf.open(pdf_path) as doc:
@@ -209,7 +224,7 @@ def html_body(text: str) -> str:
     return "\n".join(paragraphs)
 
 
-def build_epub(title: str, author: str, chapters, cover: bytes | None, out_path: str) -> None:
+def build_epub(title: str, author: str, chapters, cover: bytes | None, out_path: Path) -> None:
     """`chapters` holds (title, pages). No CSS: the format step brings its own."""
     book = epub.EpubBook()
     book.set_identifier(str(uuid.uuid4()))
@@ -249,26 +264,25 @@ def build_epub(title: str, author: str, chapters, cover: bytes | None, out_path:
     book.add_item(epub.EpubNcx())
     book.add_item(epub.EpubNav())
 
-    spine = ["nav"]
+    spine: list = ["nav"]
     if cover:
         spine.insert(0, "cover")
     spine += epub_items  # the items themselves, so ebooklib writes the ids of the manifest
     book.spine = spine
 
-    folder = os.path.dirname(os.path.abspath(out_path))
-    os.makedirs(folder, exist_ok=True)
+    folder = out_path.absolute().parent
+    folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-epub-", suffix=".epub", dir=folder)
     os.close(fd)
     try:
         epub.write_epub(tmp, book, {})
         replace(tmp, out_path)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        Path(tmp).unlink(missing_ok=True)
         raise
 
 
-def convert_single(pdf_path: str, out_path: str) -> None:
+def convert_single(pdf_path: Path, out_path: Path) -> None:
     meta = pdf_metadata(pdf_path)
     pages = strip_repeated_lines(extract_pages(pdf_path))
     if not any(pages):
@@ -278,35 +292,32 @@ def convert_single(pdf_path: str, out_path: str) -> None:
         chapters = split_by_toc(doc.get_toc(), pages)
     if not chapters:
         chunk = 20
-        chapters = [
-            (f"Phần {i // chunk + 1}", pages[i : i + chunk])
-            for i in range(0, len(pages), chunk)
-        ]
+        chapters = [(f"Phần {i // chunk + 1}", pages[i : i + chunk]) for i in range(0, len(pages), chunk)]
 
     build_epub(meta["title"], meta["author"], chapters, render_cover(pdf_path), out_path)
     print(f"Đã tạo: {out_path} ({len(chapters)} mục lục, {sum(1 for p in pages if p)} trang văn bản)")
 
 
-def convert_batch(directory: str, out_path: str) -> None:
+def convert_batch(directory: Path, out_path: Path) -> None:
     pdfs = list_pdfs(directory)
     if not pdfs:
         sys.exit(f"LỖI: Không tìm thấy file PDF nào trong '{directory}'.")
 
-    stems = [os.path.splitext(os.path.basename(p))[0] for p in pdfs]
+    stems = [p.stem for p in pdfs]
     suffix = common_suffix(stems)
     first_meta = pdf_metadata(pdfs[0])
     title = suffix if len(suffix) >= 4 else first_meta["title"]
 
     chapters = []
-    for pdf_path, stem in zip(pdfs, stems):
+    for pdf_path, stem in zip(pdfs, stems, strict=True):
         pages = [p for p in strip_repeated_lines(extract_pages(pdf_path)) if p]
         if not pages:
-            print(f"CẢNH BÁO: bỏ qua '{os.path.basename(pdf_path)}' (không có văn bản, cần OCR)")
+            print(f"CẢNH BÁO: bỏ qua '{pdf_path.name}' (không có văn bản, cần OCR)")
             continue
         name = _strip_series_label(stem, suffix) or stem
         name = re.sub(r"_\s+", ": ", name)
         chapters.append((name, pages))
-        print(f"  + {os.path.basename(pdf_path)} ({len(pages)} trang)")
+        print(f"  + {pdf_path.name} ({len(pages)} trang)")
 
     if not chapters:
         sys.exit("LỖI: Không có file nào trích xuất được văn bản.")
@@ -317,15 +328,15 @@ def convert_batch(directory: str, out_path: str) -> None:
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="nori pdf", description=__doc__.splitlines()[0])
-    parser.add_argument("input", help="file PDF, hoặc thư mục chứa PDF để gộp thành một sách")
-    parser.add_argument("-o", "--out", help="EPUB kết quả; bỏ trống thì cùng tên với file PDF")
+    parser.add_argument("input", type=Path, help="file PDF, hoặc thư mục chứa PDF để gộp thành một sách")
+    parser.add_argument("-o", "--out", type=Path, help="EPUB kết quả; bỏ trống thì cùng tên với file PDF")
     args = parser.parse_args(argv)
-    folder = os.path.isdir(args.input)
-    if not folder and not (os.path.isfile(args.input) and args.input.lower().endswith(".pdf")):
+    folder = args.input.is_dir()
+    if not folder and not (args.input.is_file() and args.input.suffix.lower() == ".pdf"):
         parser.error(f"{args.input} không phải file PDF hay thư mục")
     if folder and not args.out:
         parser.error("chuyển cả thư mục thì cần -o <file.epub>")
-    out = args.out or os.path.splitext(args.input)[0] + ".epub"
-    if os.path.lexists(out):
+    out = args.out or args.input.with_suffix(".epub")
+    if out.exists(follow_symlinks=False):
         parser.error(f"file đã tồn tại: {out}. Chọn tên khác bằng -o")
     (convert_batch if folder else convert_single)(args.input, out)

@@ -1,16 +1,17 @@
 """Report on an EPUB package and fix its packaging; never touches text or images."""
+
 from __future__ import annotations
 
 import argparse
 import collections
 import html
-import os
 import posixpath
 import re
 import struct
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 from bs4 import BeautifulSoup
 
@@ -27,8 +28,7 @@ _ADDRESS_RE = re.compile(r"\S*(?:@|://|www\.|\.com\b)\S*")
 # Heuristics for a person to review; none of them is ever applied.
 PROSE_CHECKS = (
     ("khoảng trắng trước dấu câu", re.compile(r"\w[ \u00a0]+[,.;:!?](?![.\w])")),
-    ("thiếu khoảng trắng sau dấu câu",
-     re.compile(r"[^\W\d_][,;!?][^\W\d_]|[^\W\d_]{2}\.[^\W\d_]{2}")),
+    ("thiếu khoảng trắng sau dấu câu", re.compile(r"[^\W\d_][,;!?][^\W\d_]|[^\W\d_]{2}\.[^\W\d_]{2}")),
     ("nhiều khoảng trắng liền nhau", re.compile(r"\S[ \u00a0]{2,}\S")),
     ("dấu ngoặc thẳng", re.compile(r"\"|(?<!\w)'|'(?!\w)")),
     ("dấu lửng gõ bằng dấu chấm", re.compile(r"\.{2,}")),
@@ -38,8 +38,9 @@ PROSE_CHECKS = (
 
 def _editable(data: bytes) -> str | None:
     """Decoded text, or None when writing UTF-8 back would corrupt the page."""
-    declared = re.search(rb"<\?xml[^>]*encoding\s*=\s*[\"']([^\"']+)|<meta[^>]*charset\s*=\s*[\"']?([\w-]+)",
-                         data[:1024], re.IGNORECASE)
+    declared = re.search(
+        rb"<\?xml[^>]*encoding\s*=\s*[\"']([^\"']+)|<meta[^>]*charset\s*=\s*[\"']?([\w-]+)", data[:1024], re.IGNORECASE
+    )
     if declared and (declared[1] or declared[2]).lower() not in (b"utf-8", b"utf8"):
         return None
     try:
@@ -94,15 +95,15 @@ def image_size(data: bytes) -> tuple | None:
                 pos += 1
                 continue
             if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
-                height, width = struct.unpack(">HH", data[pos + 5:pos + 9])
+                height, width = struct.unpack(">HH", data[pos + 5 : pos + 9])
                 return width, height
-            pos += 2 + struct.unpack(">H", data[pos + 2:pos + 4])[0]
-    except (struct.error, IndexError):
+            pos += 2 + struct.unpack(">H", data[pos + 2 : pos + 4])[0]
+    except struct.error, IndexError:
         pass
     return None
 
 
-def _fix_paths(path: str, entries: dict, fixes, blockers: list) -> tuple:
+def _fix_paths(path: Path, entries: dict, fixes, blockers: list) -> tuple:
     """Fix mimetype and '..' names; every other structure problem blocks the repair."""
     renames = {}
     for problem in structure_problems(path):
@@ -152,13 +153,13 @@ def _fix_ncx(text: str, name: str, fixes, notes) -> str:
 
 def _fix_page(text: str, name: str, epub3: bool, book_title: str, fixes, notes) -> str:
     body = re.search(r"<body\b", text, re.IGNORECASE)
-    head, rest = (text[:body.start()], text[body.start():]) if body else (text, "")
+    head, rest = (text[: body.start()], text[body.start() :]) if body else (text, "")
     empty = re.search(r"<title\b[^>]*(?:/>|>\s*</title\s*>)", head, re.IGNORECASE)
     if empty:
         headings = (" ".join(h.get_text().split()) for h in BeautifulSoup(rest, "html.parser").find_all(HEADINGS))
         title = next(filter(None, headings), book_title)
         if title:
-            head = f"{head[:empty.start()]}<title>{html.escape(title, quote=False)}</title>{head[empty.end():]}"
+            head = f"{head[: empty.start()]}<title>{html.escape(title, quote=False)}</title>{head[empty.end() :]}"
             fixes["điền <title> trống trong <head>"].append(f"{name}: {title}")
         else:
             notes["<title> trống, không có gì để điền"].append(name)
@@ -173,17 +174,24 @@ def _fix_page(text: str, name: str, epub3: bool, book_title: str, fixes, notes) 
 
 
 def _note_metadata(opf, notes) -> None:
-    meta = {(m.get("name") or m.get("property") or ""): (m.get("content") or m.text or "")
-            for m in opf.findall(".//{*}metadata//{*}meta")}
-    cover = "cover" in meta or any("cover-image" in (i.get("properties") or "").split()
-                                   for i in opf.findall(".//{*}manifest/{*}item"))
-    missing = [label for label, found in (
-        ("tên sách", (opf.findtext(".//{*}metadata//{*}title") or "").strip()),
-        ("tác giả", (opf.findtext(".//{*}metadata//{*}creator") or "").strip()),
-        ("bìa", cover),
-        ("tên bộ (bỏ qua nếu là truyện lẻ)", "calibre:series" in meta or "belongs-to-collection" in meta),
-        ("số tập (bỏ qua nếu là truyện lẻ)", "calibre:series_index" in meta or "group-position" in meta),
-    ) if not found]
+    meta = {
+        (m.get("name") or m.get("property") or ""): (m.get("content") or m.text or "")
+        for m in opf.findall(".//{*}metadata//{*}meta")
+    }
+    cover = "cover" in meta or any(
+        "cover-image" in (i.get("properties") or "").split() for i in opf.findall(".//{*}manifest/{*}item")
+    )
+    missing = [
+        label
+        for label, found in (
+            ("tên sách", (opf.findtext(".//{*}metadata//{*}title") or "").strip()),
+            ("tác giả", (opf.findtext(".//{*}metadata//{*}creator") or "").strip()),
+            ("bìa", cover),
+            ("tên bộ (bỏ qua nếu là truyện lẻ)", "calibre:series" in meta or "belongs-to-collection" in meta),
+            ("số tập (bỏ qua nếu là truyện lẻ)", "calibre:series_index" in meta or "group-position" in meta),
+        )
+        if not found
+    ]
     if missing:
         notes["thông tin sách còn thiếu"] += missing
     languages = [(e.text or "").strip() for e in opf.findall(".//{*}metadata//{*}language")]
@@ -195,12 +203,15 @@ def _note_page(name: str, data: bytes, in_spine: bool, notes) -> None:
     soup = BeautifulSoup(decode_loosely(data), "html.parser")
     for image in soup.find_all(("img", "image")):
         src = image.get("src") or image.get("xlink:href") or image.get("href") or ""
-        if re.match(r"(?:https?:)?//", src):
+        if re.match(r"(?:https?:)?//", str(src)):
             notes["ảnh trên mạng, không có trong sách"].append(f"{name}: {src}")
     if not in_spine:
         return
-    empty = sum(1 for p in soup.find_all("p") if not p.get_text(strip=True)
-                and not p.find([t for t in ATOMIC_TAGS if t not in ("br", "wbr")]))
+    empty = sum(
+        1
+        for p in soup.find_all("p")
+        if not p.get_text(strip=True) and not p.find([t for t in ATOMIC_TAGS if t not in ("br", "wbr")])
+    )
     if empty:
         notes["đoạn trống"].append(f"{name}: {empty} đoạn")
     if soup.body and soup.body.get_text(strip=True) and not soup.find(HEADINGS):
@@ -209,11 +220,11 @@ def _note_page(name: str, data: bytes, in_spine: bool, notes) -> None:
         text = _ADDRESS_RE.sub("#", block.get_text())
         for label, pattern in PROSE_CHECKS:
             for m in pattern.finditer(text):
-                around = " ".join(text[max(0, m.start() - 20):m.end() + 20].split())
+                around = " ".join(text[max(0, m.start() - 20) : m.end() + 20].split())
                 notes[label].append(f"{name}: {around}")
 
 
-def inspect_epub(path: str) -> Result:
+def inspect_epub(path: Path) -> Result:
     """Work out every fix and finding for `path` in memory; writes nothing."""
     fixes, notes, blockers = (collections.defaultdict(list), collections.defaultdict(list), [])
     source = read_epub(path)
@@ -251,14 +262,18 @@ def inspect_epub(path: str) -> Result:
                 notes["không đọc được kích thước ảnh"].append(name)
             elif min(size) < MIN_IMAGE_SIDE:
                 notes[f"ảnh có cạnh ngắn dưới {MIN_IMAGE_SIDE} px (cần nhìn, không phải kết luận)"].append(
-                    f"{name}: {size[0]}x{size[1]}")
+                    f"{name}: {size[0]}x{size[1]}"
+                )
     return Result(source, book, renames, fixes, notes, blockers)
 
 
-def print_report(path: str, result: Result) -> None:
+def print_report(path: Path, result: Result) -> None:
     print(f"Sách: {path}")
-    for heading, groups in (("SỬA ĐƯỢC (nhóm A)", result.fixes), ("CHỈ BÁO CÁO, không tự sửa", result.notes),
-                            ("CHẶN việc sửa", {b: [] for b in result.blockers})):
+    for heading, groups in (
+        ("SỬA ĐƯỢC (nhóm A)", result.fixes),
+        ("CHỈ BÁO CÁO, không tự sửa", result.notes),
+        ("CHẶN việc sửa", {b: [] for b in result.blockers}),
+    ):
         if not groups and heading.startswith("CHẶN"):
             continue
         print(f"\n{heading}")
@@ -273,30 +288,30 @@ def print_report(path: str, result: Result) -> None:
     print("\nCSS và font: công cụ này không kiểm tra.")
 
 
-def apply_fixes(path: str, result: Result, out: str) -> None:
+def apply_fixes(path: Path, result: Result, out: Path) -> None:
     """Write beside `out`, check what was really written, then move it in place."""
     if result.blockers:
         raise ValueError("sách có lỗi đóng gói không tự sửa được: " + "; ".join(result.blockers))
-    folder = os.path.dirname(os.path.abspath(out))
-    os.makedirs(folder, exist_ok=True)
+    folder = out.absolute().parent
+    folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".repair-", dir=folder) as tmp:
-        written = os.path.join(tmp, "out.epub")
+        written = Path(tmp, "out.epub")
         write_epub(result.book, written, {})
         verify(result.source, read_epub(written), result.renames)
         again = inspect_epub(written).fixes
         if again:
             raise ValueError("chạy lần hai vẫn còn thay đổi: " + "; ".join(again))
-        if os.path.lexists(out):
+        if out.exists(follow_symlinks=False):
             raise ValueError(f"file đã tồn tại: {out}")
         replace(written, out)
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori repair", description="Báo cáo EPUB; có --out thì sửa phần đóng gói.")
-    parser.add_argument("epub")
-    parser.add_argument("--out", help="ghi bản đã sửa ra file mới; không được trùng file đã có")
+    parser.add_argument("epub", type=Path)
+    parser.add_argument("--out", type=Path, help="ghi bản đã sửa ra file mới; không được trùng file đã có")
     args = parser.parse_args(argv)
-    if args.out and os.path.lexists(args.out):
+    if args.out and args.out.exists(follow_symlinks=False):
         raise ValueError(f"file đã tồn tại: {args.out}")
     result = inspect_epub(args.epub)
     print_report(args.epub, result)

@@ -1,4 +1,5 @@
 """Lint findings: what is damage, what is only a doubt."""
+
 import unittest
 
 from helpers import BookCase
@@ -15,15 +16,16 @@ def kinds(source, translation, src="en", glossary="", **options):
 class TestDamage(unittest.TestCase):
     def test_lost_parts(self):
         for source, translation, kind in (
-                ("<p>One.</p><p>Two.</p>", "<p>Một.</p>", "STRUCTURE"),
-                ("<p>One.</p>", "<p></p>", "STRUCTURE"),
-                ("<p>a<br/>b.</p>", "<p>a b.</p>", "STRUCTURE"),
-                ('<p>Aa <a id="x" href="#y">b</a>.</p>', '<p>Bb <a href="#y">c</a>.</p>', "STRUCTURE"),
-                ('<p>Look <img src="a.jpg"/> here.</p>', "<p>Nhìn đây.</p>", "IMAGE_MISSING"),
-                ("<p>A.</p><p>* * *</p>", "<p>A.</p><p>hết.</p>", "SCENE_MARKER"),
-                ("<p>Use leaked here.</p>", "<p>[[i]] leaked [[/i]].</p>", "LEAK"),
-                ("<p>He left.</p>", "<p>[NGỮ CẢNH TRƯỚC: x] Anh đi.</p>", "LEAK"),
-                ("<p>The night was long and cold.</p>", "<p>The night was long and cold.</p>", "UNTRANSLATED")):
+            ("<p>One.</p><p>Two.</p>", "<p>Một.</p>", "STRUCTURE"),
+            ("<p>One.</p>", "<p></p>", "STRUCTURE"),
+            ("<p>a<br/>b.</p>", "<p>a b.</p>", "STRUCTURE"),
+            ('<p>Aa <a id="x" href="#y">b</a>.</p>', '<p>Bb <a href="#y">c</a>.</p>', "STRUCTURE"),
+            ('<p>Look <img src="a.jpg"/> here.</p>', "<p>Nhìn đây.</p>", "IMAGE_MISSING"),
+            ("<p>A.</p><p>* * *</p>", "<p>A.</p><p>hết.</p>", "SCENE_MARKER"),
+            ("<p>Use leaked here.</p>", "<p>[[i]] leaked [[/i]].</p>", "LEAK"),
+            ("<p>He left.</p>", "<p>[NGỮ CẢNH TRƯỚC: x] Anh đi.</p>", "LEAK"),
+            ("<p>The night was long and cold.</p>", "<p>The night was long and cold.</p>", "UNTRANSLATED"),
+        ):
             with self.subTest(translation):
                 self.assertIn(("HIGH", kind), kinds(source, translation))
 
@@ -46,9 +48,14 @@ class TestDamage(unittest.TestCase):
 class TestDoubts(unittest.TestCase):
     def test_glossary(self):
         source, translation = "<p>The Hero meets the Villain.</p>", "<p>Người hùng gặp Kẻ xấu.</p>"
-        for line, found in (("Hero\tAnh hùng", [("HIGH", "GLOSSARY")]), ("Hero\tAnh hùng\tpreferred", [("LOW", "GLOSSARY")]),
-                            ("Hero\tAnh hùng\tcontext_dependent", []), ("Hero\tngười hùng", []), ("Queen\tNữ hoàng", []),
-                            ("Villain\tKẻ xấu|Tên xấu\tforbidden", [("HIGH", "GLOSSARY")])):
+        for line, found in (
+            ("Hero\tAnh hùng", [("HIGH", "GLOSSARY")]),
+            ("Hero\tAnh hùng\tpreferred", [("LOW", "GLOSSARY")]),
+            ("Hero\tAnh hùng\tcontext_dependent", []),
+            ("Hero\tngười hùng", []),
+            ("Queen\tNữ hoàng", []),
+            ("Villain\tKẻ xấu|Tên xấu\tforbidden", [("HIGH", "GLOSSARY")]),
+        ):
             self.assertEqual(kinds(source, translation, glossary=line), found, line)
 
     def test_length_against_the_rest_of_the_book(self):
@@ -64,7 +71,11 @@ class TestDoubts(unittest.TestCase):
 
     def test_stiff_phrases_but_not_ordinary_grammar(self):
         self.assertEqual(kinds("<p>He spoke.</p>", "<p>Anh nói một cách nhẹ nhàng.</p>"), [("LOW", "STYLE")])
-        for fine in ("Cô không thể mở cửa được.", "Sự xuất hiện của anh làm cô ngạc nhiên.", "Những điều cô biết là đúng."):
+        for fine in (
+            "Cô không thể mở cửa được.",
+            "Sự xuất hiện của anh làm cô ngạc nhiên.",
+            "Những điều cô biết là đúng.",
+        ):
             self.assertEqual(kinds("<p>She knew things.</p>", f"<p>{fine}</p>"), [], fine)
 
     def test_only_provable_damage_is_technical(self):
@@ -76,7 +87,7 @@ class TestBook(BookCase):
     def test_usual_length_comes_from_the_story_and_reports_are_saved(self):
         text = "<p>" + "word " * 60 + "end.</p>"
         job = self.job(*[text] * 4)
-        for doc, times in zip(job.book["spine"], (60, 60, 60, 20)):
+        for doc, times in zip(job.book["spine"], (60, 60, 60, 20), strict=True):
             write_text(job.cache_dir / f"{doc}.html", "<p>" + "chữ " * times + "hết.</p>")
         found = lint_book(job.book, job.cache_dir, "en", [])
         self.assertEqual([[f.type for f in found[doc]] for doc in job.book["spine"]], [[], [], [], ["LENGTH"]])

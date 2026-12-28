@@ -1,4 +1,5 @@
 """Chapter HTML to text the model can translate, and back without losing a tag."""
+
 from __future__ import annotations
 
 import collections
@@ -11,9 +12,39 @@ from bs4.element import CData, PreformattedString
 
 # A paragraph that is only a web address is still a paragraph.
 warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
-INLINE_TAGS = ("a", "i", "em", "b", "strong", "u", "sup", "sub", "ruby", "rt", "rp", "span", "code",
-               "small", "big", "s", "strike", "del", "ins", "q", "cite", "mark", "abbr", "dfn", "kbd", "samp",
-               "var", "tt", "time", "bdi", "bdo")
+INLINE_TAGS = (
+    "a",
+    "i",
+    "em",
+    "b",
+    "strong",
+    "u",
+    "sup",
+    "sub",
+    "ruby",
+    "rt",
+    "rp",
+    "span",
+    "code",
+    "small",
+    "big",
+    "s",
+    "strike",
+    "del",
+    "ins",
+    "q",
+    "cite",
+    "mark",
+    "abbr",
+    "dfn",
+    "kbd",
+    "samp",
+    "var",
+    "tt",
+    "time",
+    "bdi",
+    "bdo",
+)
 # `id` is kept on every inline tag: it may be the target of a note link.
 KEEP_ATTRS = {
     "a": ("href", "id", "name", "title", "epub:type"),
@@ -25,8 +56,7 @@ KEEP_ATTRS = {
 # would let the model rewrite a src/href (broken image) and would let the
 # in-place rewrite delete anything it could not round-trip (<br> glued two
 # lines, <img>/<svg> vanished).
-ATOMIC_TAGS = ("br", "wbr", "hr", "img", "svg", "math", "audio", "video",
-               "object", "iframe", "embed", "canvas")
+ATOMIC_TAGS = ("br", "wbr", "hr", "img", "svg", "math", "audio", "video", "object", "iframe", "embed", "canvas")
 # Placeholder the model sees, and the private-use pair it is swapped for while
 # the block text runs through restore/sanitize (PUA chars survive parsing and
 # cannot appear in a novel, so nothing else is ever mistaken for one).
@@ -41,13 +71,29 @@ _LIT_CLOSE = "\ue003"
 TOKEN_RE = re.compile(r"\[\[([a-z]+)([^\]]*)\]\](.*?)\[\[/\1\]\]", re.DOTALL)
 TAG_TOKEN_RE = re.compile(r"\[\[/?[a-z]+[^\]]*\]\]")
 TOKEN_OPEN_RE = re.compile(r"\[\[([a-z]+)[^\]]*\]\]")
-BLOCK_TAGS = ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote",
-              "td", "th", "caption", "dt", "dd", "figcaption", "summary", "pre")
+BLOCK_TAGS = (
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "li",
+    "blockquote",
+    "td",
+    "th",
+    "caption",
+    "dt",
+    "dd",
+    "figcaption",
+    "summary",
+    "pre",
+)
 # Layout containers that may hold bare text next to nested blocks (scraped
 # EPUBs often do). They are not yieldable blocks themselves, so their bare text
 # is wrapped in <p> first or it would never be sent to the model.
-_CONTAINER_TAGS = ("body", "section", "article", "aside", "header", "footer",
-                   "main", "nav", "div")
+_CONTAINER_TAGS = ("body", "section", "article", "aside", "header", "footer", "main", "nav", "div")
 # Never translatable; also act as run boundaries so their code/CSS is not
 # accidentally wrapped and sent to the model.
 _SKIP_TAGS = ("script", "style", "template", "head", "title", "meta", "link")
@@ -66,6 +112,7 @@ def _wrap_orphan_text(soup: BeautifulSoup) -> None:
     its nested blocks, so text sitting directly in <body>/<div> is translated
     instead of being skipped.
     """
+
     def is_block(node) -> bool:
         name = getattr(node, "name", None)
         if name is None:
@@ -74,10 +121,10 @@ def _wrap_orphan_text(soup: BeautifulSoup) -> None:
             return True
         # Structured wrappers that are not block tags themselves (ol, table,
         # figure, tr, ...) also close a run of phrasing content.
-        return node.find(BLOCK_TAGS + ("div",)) is not None
+        return node.find((*BLOCK_TAGS, "div")) is not None
 
     for tag in soup.find_all(_CONTAINER_TAGS):
-        if tag.name == "div" and not tag.find(BLOCK_TAGS + ("div",)):
+        if tag.name == "div" and not tag.find((*BLOCK_TAGS, "div")):
             continue  # leaf div: yielded by the div fallback below
         run = []
         runs = []
@@ -91,8 +138,7 @@ def _wrap_orphan_text(soup: BeautifulSoup) -> None:
         if run:
             runs.append(run)
         for run in runs:
-            if not "".join(c if isinstance(c, str) else c.get_text()
-                           for c in run if not _is_hidden(c)).strip():
+            if not "".join(c if isinstance(c, str) else c.get_text() for c in run if not _is_hidden(c)).strip():
                 continue
             p = soup.new_tag("p")
             run[0].insert_before(p)
@@ -111,13 +157,14 @@ def iter_blocks(soup: BeautifulSoup):
     instead, and then its nested blocks are skipped for the same reason.
     """
     _wrap_orphan_text(soup)
-    blocks = BLOCK_TAGS + ("div",)
+    blocks = (*BLOCK_TAGS, "div")
     covered = set()
     for tag in soup.find_all(blocks):
         if any(id(a) in covered for a in tag.parents):
             continue
-        if tag.find(blocks) and (tag.name == "div" or not any(
-                isinstance(c, str) and not _is_hidden(c) and c.strip() for c in tag.contents)):
+        if tag.find(blocks) and (
+            tag.name == "div" or not any(isinstance(c, str) and not _is_hidden(c) and c.strip() for c in tag.contents)
+        ):
             # Its label may sit in an inline tag (nested TOC: li > a + ol); yield
             # that tag alone so the nested list keeps its structure.
             for child in tag.find_all(INLINE_TAGS, recursive=False):
@@ -148,9 +195,15 @@ def _esc_attr(value) -> str:
     """HTML-escape one attribute value so quotes and brackets cannot break the
     sentinel token (the regex stops at the first ']' and the restored tag is
     parsed by BeautifulSoup again)."""
-    return (str(value).replace("&", "&amp;").replace('"', "&quot;")
-            .replace("<", "&lt;").replace(">", "&gt;")
-            .replace("[", "&#91;").replace("]", "&#93;"))
+    return (
+        str(value)
+        .replace("&", "&amp;")
+        .replace('"', "&quot;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("[", "&#91;")
+        .replace("]", "&#93;")
+    )
 
 
 _SVG_RE = re.compile(r"<(?:\w+:)?svg\b.*?</(?:\w+:)?svg\s*>", re.DOTALL | re.IGNORECASE)
@@ -159,8 +212,13 @@ _SVG_NAME_RE = re.compile(r"""(</?(?:\w+:)?)([A-Za-z]+)(?=[\s/>])|(\s)([A-Za-z]+
 
 def restore_svg_case(markup: str, source: str) -> str:
     """Put back names such as viewBox: the HTML parser lowercases them and the drawing breaks."""
-    names = {name.lower(): name for svg in _SVG_RE.findall(source)
-             for m in _SVG_NAME_RE.finditer(svg) for name in [m[2] or m[4]] if name != name.lower()}
+    names = {
+        name.lower(): name
+        for svg in _SVG_RE.findall(source)
+        for m in _SVG_NAME_RE.finditer(svg)
+        for name in [m[2] or m[4]]
+        if name != name.lower()
+    }
     if not names:
         return markup
 
@@ -186,7 +244,7 @@ def normalize_inline_styles(book: dict) -> int:
             continue
         soup = BeautifulSoup(data, "html.parser")
         for span in soup.find_all("span", style=True):
-            style = span.attrs.pop("style").lower()
+            style = str(span.attrs.pop("style")).lower()
             italic = re.search(r"font-style\s*:\s*(?:italic|oblique)", style)
             # A one-letter bold span is a drop cap, not emphasis.
             bold = re.search(r"font-weight\s*:\s*(?:bold|[6-9]00)", style) and len(span.get_text(strip=True)) > 1
@@ -335,6 +393,7 @@ def protect_source_markers(text: str, table: dict) -> str:
         idx = len(table)
         table[idx] = NavigableString(match.group(0))
         return f"[[#{idx} text]]"
+
     return SOURCE_MARKER_RE.sub(repl, text)
 
 
@@ -344,8 +403,9 @@ def mask_source_markers(text: str) -> str:
 
 # "<Level Up>" or "<B> rank" in a novel is prose: only a "<" that opens or closes
 # a real lowercase tag may reach the HTML parser, which would drop the rest.
-_LITERAL_LT_RE = re.compile(r"<(?!/?(?:%s)(?:\s[^<>]*=[^<>]*)?\s*/?>)" % "|".join(
-    INLINE_TAGS + ATOMIC_TAGS + BLOCK_TAGS + _CONTAINER_TAGS))
+_LITERAL_LT_RE = re.compile(
+    rf"<(?!/?(?:{'|'.join(INLINE_TAGS + ATOMIC_TAGS + BLOCK_TAGS + _CONTAINER_TAGS)})(?:\s[^<>]*=[^<>]*)?\s*/?>)"
+)
 
 
 def rewrite_block(block, translated: str, table: dict) -> None:
@@ -385,8 +445,7 @@ def count_words(text: str) -> int:
     """Approximate word count for chunk limits: whitespace-separated non-CJK
     tokens plus each CJK character counts as one word (CJK text has no
     spaces, so split() alone would undercount a whole sentence as a word)."""
-    return sum(1 for tok in text.split() if not CJK_RE.search(tok)) \
-        + len(CJK_RE.findall(text))
+    return sum(1 for tok in text.split() if not CJK_RE.search(tok)) + len(CJK_RE.findall(text))
 
 
 def _split_tag_parts(tag, soup, max_chars: int, max_words: int) -> list:
@@ -414,16 +473,14 @@ def _split_tag_parts(tag, soup, max_chars: int, max_words: int) -> list:
             flush()
         while text:
             words = text.split(" ")
-            limit_w = max_words - cur_w if (max_words and cur_w) else (max_words or 10 ** 9)
+            limit_w = max_words - cur_w if (max_words and cur_w) else (max_words or 10**9)
             limit_c = max(1, max_chars - cur_len)
-            if len(words) == 1 and (len(words[0]) > limit_c
-                                    or count_words(words[0]) > limit_w):
+            if len(words) == 1 and (len(words[0]) > limit_c or count_words(words[0]) > limit_w):
                 # Whitespace-free text (CJK) splits(" ") into one giant
                 # "word"; cut it by characters, preferring the last
                 # sentence-ending mark inside the window.
                 n_cut = max(1, min(limit_w, limit_c))
-                ends = [mm.end() for mm in
-                        re.finditer(r"[。！？….!?]", words[0][:n_cut])]
+                ends = [mm.end() for mm in re.finditer(r"[。！？….!?]", words[0][:n_cut])]
                 if ends:
                     n_cut = ends[-1]
                 cur.append(words[0][:n_cut])
@@ -439,7 +496,7 @@ def _split_tag_parts(tag, soup, max_chars: int, max_words: int) -> list:
                     if (acc_w and nw > limit_w) or nc > limit_c:
                         break
                     acc_w, acc_c = nw, nc
-                    take += 1
+                    take += 1  # noqa: SIM113  it also stays 0 when the first word does not fit
                     if _SENT_END_RE.search(wd):
                         best = take
                 if best:
@@ -470,20 +527,17 @@ def _split_tag_parts(tag, soup, max_chars: int, max_words: int) -> list:
         child_text = child.get_text(" ", strip=False)
         child_len = len(child_text)
         child_w = count_words(child_text)
-        if child.name in INLINE_TAGS and (child_len > max_chars
-                                          or (max_words and child_w > max_words)):
+        if child.name in INLINE_TAGS and (child_len > max_chars or (max_words and child_w > max_words)):
             for part in _split_tag_parts(child, soup, max_chars, max_words):
                 part_len = len(part.get_text(" ", strip=False))
                 part_w = count_words(part.get_text(" ", strip=False))
-                if cur_len and (cur_len + part_len > max_chars
-                                or (max_words and cur_w + part_w > max_words)):
+                if cur_len and (cur_len + part_len > max_chars or (max_words and cur_w + part_w > max_words)):
                     flush()
                 cur.append(part)
                 cur_len += part_len
                 cur_w += part_w
             continue
-        if cur_len and (cur_len + child_len > max_chars
-                        or (max_words and cur_w + child_w > max_words)):
+        if cur_len and (cur_len + child_len > max_chars or (max_words and cur_w + child_w > max_words)):
             flush()
         cur.append(child)
         cur_len += child_len
@@ -515,8 +569,7 @@ def rejoin_split_blocks(soup) -> None:
             part.decompose()
 
 
-SCENE_BREAK_RE = re.compile(
-    r"^(?:[\s*＊※~〜◇◆□■\-—–=+._]|\.\s*){3,}$")
+SCENE_BREAK_RE = re.compile(r"^(?:[\s*＊※~〜◇◆□■\-—–=+._]|\.\s*){3,}$")
 
 
 def is_scene_break(block) -> bool:
@@ -549,8 +602,7 @@ def _followed_by_scene_break(block) -> bool:
     return is_scene_break(sib)
 
 
-def build_chunks(blocks: list, max_chars: int, max_words: int = 0,
-                 soup=None) -> list[list]:
+def build_chunks(blocks: list, max_chars: int, max_words: int = 0, soup=None) -> list[list]:
     """Group blocks into chunks bounded by max_chars and (if >0) max_words.
 
     Both limits apply; a chunk closes when adding the next block would exceed

@@ -1,10 +1,12 @@
 """PDF to EPUB, with its two libraries stubbed out."""
+
 import contextlib
 import io
-import os
 import tempfile
 import types
 import unittest
+from pathlib import Path
+from unittest import mock
 
 
 class TestPdf2EpubSplit(unittest.TestCase):
@@ -13,17 +15,15 @@ class TestPdf2EpubSplit(unittest.TestCase):
     def setUp(self):
         import importlib
         import sys
-        stubs = {"pymupdf": types.ModuleType("pymupdf"),
-                 "ebooklib": types.ModuleType("ebooklib")}
-        stubs["ebooklib"].epub = types.ModuleType("epub")
+
+        stubs = {"pymupdf": types.ModuleType("pymupdf"), "ebooklib": mock.Mock(epub=types.SimpleNamespace())}
         self._saved = {k: sys.modules.get(k) for k in stubs}
         sys.modules.update(stubs)
-        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self.p2e = importlib.import_module("nori.pdf")
 
     def tearDown(self):
         import sys
-        sys.path.pop(0)
+
         for k, v in self._saved.items():
             if v is None:
                 sys.modules.pop(k, None)
@@ -69,74 +69,76 @@ class TestPdf2EpubSplit(unittest.TestCase):
         self.assertEqual(self.p2e.html_body("A < B & C"), "<p>A &lt; B &amp; C</p>")
 
     def test_common_suffix_numbered_and_single_names(self):
-        self.assertEqual(self.p2e.common_suffix(["Truyện A 01", "Truyện A 02"]),
-                         "Truyện A")
-        self.assertEqual(self.p2e.common_suffix(["Hồi 1 - Series", "Hồi 2 - Series"]),
-                         "Series")
-        self.assertEqual(self.p2e.common_suffix(["Series 1 - Chapter", "Series 2 - Chapter"]),
-                         "Series")
+        self.assertEqual(self.p2e.common_suffix(["Truyện A 01", "Truyện A 02"]), "Truyện A")
+        self.assertEqual(self.p2e.common_suffix(["Hồi 1 - Series", "Hồi 2 - Series"]), "Series")
+        self.assertEqual(self.p2e.common_suffix(["Series 1 - Chapter", "Series 2 - Chapter"]), "Series")
         self.assertEqual(self.p2e.common_suffix(["Only One"]), "")
         # Generic chapter words and numeric-only tails are not series labels.
         self.assertEqual(self.p2e.common_suffix(["Hồi 1", "Hồi 2"]), "")
         self.assertEqual(self.p2e.common_suffix(["A 1", "B 1"]), "")
-        self.assertEqual(self.p2e._strip_series_label("Hồi Thứ 1 (Nhất): A", "Hồi"),
-                         "Hồi Thứ 1 (Nhất): A")
-        self.assertEqual(self.p2e._strip_series_label("Series - Hồi 1", "Series"),
-                         "Hồi 1")
+        self.assertEqual(self.p2e._strip_series_label("Hồi Thứ 1 (Nhất): A", "Hồi"), "Hồi Thứ 1 (Nhất): A")
+        self.assertEqual(self.p2e._strip_series_label("Series - Hồi 1", "Series"), "Hồi 1")
 
     def test_build_epub_writes_atomically(self):
-        mod = self.p2e.epub
-
         class FakeBook:
             def __init__(self):
                 self.toc = ()
                 self.spine = []
-            def set_identifier(self, *_a): pass
-            def set_title(self, *_a): pass
-            def set_language(self, *_a): pass
-            def add_author(self, *_a): pass
-            def add_item(self, *_a): pass
-            def set_cover(self, *_a): pass
+
+            def set_identifier(self, *_a):
+                pass
+
+            def set_title(self, *_a):
+                pass
+
+            def set_language(self, *_a):
+                pass
+
+            def add_author(self, *_a):
+                pass
+
+            def add_item(self, *_a):
+                pass
+
+            def set_cover(self, *_a):
+                pass
 
         class FakeItem:
             def __init__(self, *a, **kw):
                 self.content = ""
-            def add_link(self, *a, **kw): pass
 
-        mod.EpubBook = FakeBook
-        mod.EpubItem = FakeItem
-        mod.EpubHtml = FakeItem
-        mod.EpubNcx = FakeItem
-        mod.EpubNav = FakeItem
-        mod.Link = lambda *a, **kw: None
+            def add_link(self, *a, **kw):
+                pass
 
         def boom(path, book, opts):
-            with open(path, "wb") as f:
-                f.write(b"partial")
+            Path(path).write_bytes(b"partial")
             raise RuntimeError("write failed")
 
-        mod.write_epub = boom
+        items = dict.fromkeys(("EpubItem", "EpubHtml", "EpubNcx", "EpubNav", "Link"), FakeItem)
+        vars(self.p2e.epub).update(items, EpubBook=FakeBook, write_epub=boom)
         with tempfile.TemporaryDirectory() as tmp:
-            out = os.path.join(tmp, "out.epub")
-            with open(out, "wb") as f:
-                f.write(b"old")
+            out = Path(tmp, "out.epub")
+            out.write_bytes(b"old")
             with self.assertRaises(RuntimeError):
                 self.p2e.build_epub("T", "", [("Ch", ["text"])], None, out)
-            with open(out, "rb") as f:
-                self.assertEqual(f.read(), b"old")
-            self.assertFalse(any(n.startswith(".tmp-epub-") for n in os.listdir(tmp)))
+            self.assertEqual(out.read_bytes(), b"old")
+            self.assertFalse(any(Path(tmp).glob(".tmp-epub-*")))
 
     def test_existing_files_are_never_written_over(self):
         with tempfile.TemporaryDirectory() as tmp:
-            source, book = os.path.join(tmp, "01.pdf"), os.path.join(tmp, "01.epub")
-            os.symlink(source, os.path.join(tmp, "link.pdf"))
+            source, book = Path(tmp, "01.pdf"), Path(tmp, "01.epub")
+            Path(tmp, "link.pdf").symlink_to(source)
             for path in (source, book):
-                with open(path, "w") as f:
-                    f.write("x")
-            for argv in ([source], [source, "-o", book], [source, "-o", os.path.join(tmp, "link.pdf")], [tmp, "-o", book]):
+                path.write_text("x")
+            for argv in (
+                [source],
+                [source, "-o", book],
+                [source, "-o", Path(tmp, "link.pdf")],
+                [tmp, "-o", book],
+            ):
                 err = io.StringIO()
                 with self.subTest(argv), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
-                    self.p2e.main(argv)
+                    self.p2e.main([str(a) for a in argv])
                 self.assertEqual(stopped.exception.code, 2)
                 self.assertIn("đã tồn tại", err.getvalue())
 

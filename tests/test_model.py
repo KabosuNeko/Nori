@@ -1,4 +1,5 @@
 """Requests, keys, retries and cost."""
+
 import datetime
 import http.client
 import io
@@ -9,6 +10,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
@@ -23,11 +25,17 @@ def ok(text="ok", **extra):
 
 
 def http_error(code, message="err", retry_after=None):
-    headers = {"Retry-After": str(retry_after)} if retry_after else {}
-    return urllib.error.HTTPError("u", code, "x", headers, io.BytesIO(json.dumps({"error": {"message": message}}).encode()))
+    headers = Message()
+    if retry_after:
+        headers["Retry-After"] = str(retry_after)
+    return urllib.error.HTTPError(
+        "u", code, "x", headers, io.BytesIO(json.dumps({"error": {"message": message}}).encode())
+    )
 
 
 class TestAsk(unittest.TestCase):
+    url = ""
+
     def ask(self, *answers, provider="openrouter", keys=("k",)):
         """Run one ask() against these answers; self.keys lists the key of each request."""
         self.keys, replies = [], iter(answers)
@@ -39,9 +47,14 @@ class TestAsk(unittest.TestCase):
             if isinstance(answer, Exception):
                 raise answer
             return answer
-        with mock.patch.object(urllib.request, "urlopen", urlopen), mock.patch("time.sleep") as self.sleep, \
-                mock.patch.dict(model.KEYS, {provider: list(keys)}), mock.patch.dict(model._next_key, {provider: 0}), \
-                mock.patch.dict(model.USAGE):
+
+        with (
+            mock.patch.object(urllib.request, "urlopen", urlopen),
+            mock.patch("time.sleep") as self.sleep,
+            mock.patch.dict(model.KEYS, {provider: list(keys)}),
+            mock.patch.dict(model._next_key, {provider: 0}),
+            mock.patch.dict(model.USAGE),
+        ):
             return model.ask(Backend(provider), "s", "u")
 
     def test_each_provider_uses_its_own_address_and_never_the_other(self):
@@ -75,24 +88,43 @@ class TestAsk(unittest.TestCase):
             self.ask(http_error(404, "No endpoints found for x"), keys=("a", "b"))
         self.assertEqual(self.keys, ["a"])
         message = str(caught.exception)
-        for part in ("deepinfra/fp8", "deepseek/deepseek-v4.1-flash", "No endpoints found",
-                     "https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash/endpoints"):
+        for part in (
+            "deepinfra/fp8",
+            "deepseek/deepseek-v4.1-flash",
+            "No endpoints found",
+            "https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash/endpoints",
+        ):
             self.assertIn(part, message)
         line = int(re.search(r"nori/model\.py:(\d+)", message)[1])
         source = Path(model.__file__).read_text(encoding="utf-8").splitlines()
         self.assertTrue(source[line - 1].startswith("OPENROUTER_HOST ="))
 
     def test_other_failures_are_backend_errors(self):
-        for answer in (http_error(503, "down"), http_error(403, "flagged"), urllib.error.URLError("no route"),
-                       TimeoutError("read timed out"), http.client.IncompleteRead(b"{"), ok(None), io.BytesIO(b"{}"), io.BytesIO(b"<html>")):
+        for answer in (
+            http_error(503, "down"),
+            http_error(403, "flagged"),
+            urllib.error.URLError("no route"),
+            TimeoutError("read timed out"),
+            http.client.IncompleteRead(b"{"),
+            ok(None),
+            io.BytesIO(b"{}"),
+            io.BytesIO(b"<html>"),
+        ):
             with self.subTest(answer), self.assertRaises(BackendError):
                 self.ask(answer)
             self.assertEqual(len(self.keys), 1)
 
     def test_an_answer_cut_at_the_length_limit_is_not_an_answer(self):
         def answer(reason):
-            return io.BytesIO(json.dumps({"choices": [{"message": {"content": "nửa câu"}, "finish_reason": reason}],
-                                          "usage": {"completion_tokens": 7}}).encode())
+            return io.BytesIO(
+                json.dumps(
+                    {
+                        "choices": [{"message": {"content": "nửa câu"}, "finish_reason": reason}],
+                        "usage": {"completion_tokens": 7},
+                    }
+                ).encode()
+            )
+
         with self.assertRaisesRegex(model.AnswerCut, "cắt"):
             self.ask(answer("length"))
         self.assertEqual(len(self.keys), 1)
@@ -112,8 +144,12 @@ class TestAsk(unittest.TestCase):
             seen.append(request.headers["Authorization"])
             both_picked.wait(timeout=5)
             return ok()
-        with mock.patch.dict(model.KEYS, openrouter=["k1", "k2"]), mock.patch("time.sleep"), \
-                mock.patch.object(urllib.request, "urlopen", urlopen):
+
+        with (
+            mock.patch.dict(model.KEYS, openrouter=["k1", "k2"]),
+            mock.patch("time.sleep"),
+            mock.patch.object(urllib.request, "urlopen", urlopen),
+        ):
             threads = [threading.Thread(target=model.ask, args=(Backend(), "s", "u")) for _ in range(2)]
             for thread in threads:
                 thread.start()
@@ -127,13 +163,18 @@ class TestRequestBody(unittest.TestCase):
         return model.request_body(Backend(*backend, **options), "s", "u", 0.38, 12000, json_mode)
 
     def test_reasoning_is_off_and_sampling_fixed(self):
-        for provider, off in (("openrouter", {"reasoning": {"enabled": False}}), ("deepseek", {"thinking": {"type": "disabled"}})):
+        for provider, off in (
+            ("openrouter", {"reasoning": {"enabled": False}}),
+            ("deepseek", {"thinking": {"type": "disabled"}}),
+        ):
             self.assertLessEqual({**off, "top_p": 0.88, "frequency_penalty": 0.05}.items(), self.body(provider).items())
 
     def test_deepseek_answer_limit_and_default_models(self):
         self.assertEqual((self.body("deepseek")["max_tokens"], self.body("openrouter")["max_tokens"]), (8192, 12000))
-        self.assertEqual((self.body("deepseek")["model"], self.body("openrouter")["model"]),
-                         ("deepseek-flash", "deepseek/deepseek-v4.1-flash"))
+        self.assertEqual(
+            (self.body("deepseek")["model"], self.body("openrouter")["model"]),
+            ("deepseek-flash", "deepseek/deepseek-v4.1-flash"),
+        )
 
     def test_host_is_pinned_unless_asked_not_to(self):
         self.assertEqual(self.body()["provider"], {"order": ["deepinfra/fp8"], "allow_fallbacks": False})
@@ -154,8 +195,14 @@ class TestCost(unittest.TestCase):
         self.addCleanup(empty.stop)
 
     def test_dollars_when_the_provider_reports_them(self):
-        model.account_usage({"prompt_tokens": 1000, "completion_tokens": 200, "cost": 0.0123,
-                             "prompt_tokens_details": {"cached_tokens": 800}})
+        model.account_usage(
+            {
+                "prompt_tokens": 1000,
+                "completion_tokens": 200,
+                "cost": 0.0123,
+                "prompt_tokens_details": {"cached_tokens": 800},
+            }
+        )
         self.assertEqual(model.usage_summary(), "Usage: 1 request(s), 1,000 in (800 cached), 200 out, $0.0123")
         model.account_usage({"prompt_tokens": 500, "completion_tokens": 50, "prompt_cache_hit_tokens": 400})
         self.assertEqual(model.USAGE["cached"], 1200)
@@ -166,22 +213,37 @@ class TestCost(unittest.TestCase):
         self.assertEqual(model.usage_summary(), "")
 
     def test_deepseek_peak_is_a_weekday_morning_in_utc(self):
-        for day, hour, peak in ((5, 1, True), (5, 6, True), (5, 4, False), (5, 10, False), (10, 2, False), (11, 7, False)):
-            when = datetime.datetime(2026, 10, day, hour, 30, tzinfo=datetime.timezone.utc).timestamp()
+        for day, hour, peak in (
+            (5, 1, True),
+            (5, 6, True),
+            (5, 4, False),
+            (5, 10, False),
+            (10, 2, False),
+            (11, 7, False),
+        ):
+            when = datetime.datetime(2026, 10, day, hour, 30, tzinfo=datetime.UTC).timestamp()
             self.assertEqual(model.is_deepseek_peak(when), peak, (day, hour))
 
 
 class TestKeys(unittest.TestCase):
     def test_numbered_keys_in_order_and_nothing_else(self):
-        env = {"OPENROUTER_API_KEY_10": "fourth", "OPENROUTER_API_KEY": "first", "OPENROUTER_API_KEY_2": "second, third",
-               "OPENROUTER_API_KEY_BACKUP": "ignored", "OPENROUTER_API_KEYFILE": "ignored", "OPENROUTER_API_KEY_3": ""}
+        env = {
+            "OPENROUTER_API_KEY_10": "fourth",
+            "OPENROUTER_API_KEY": "first",
+            "OPENROUTER_API_KEY_2": "second, third",
+            "OPENROUTER_API_KEY_BACKUP": "ignored",
+            "OPENROUTER_API_KEYFILE": "ignored",
+            "OPENROUTER_API_KEY_3": "",
+        }
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertEqual(model.env_keys("OPENROUTER_API_KEY"), ["first", "second", "third", "fourth"])
 
     def test_env_file_never_overrides_the_environment(self):
-        with mock.patch.dict(os.environ, {"A_KEY": "set"}, clear=True), \
-                mock.patch("pathlib.Path.exists", return_value=True), \
-                mock.patch("pathlib.Path.read_text", return_value="# x\nA_KEY=file\nB_KEY = 'quoted'\nbroken\n"):
+        with (
+            mock.patch.dict(os.environ, {"A_KEY": "set"}, clear=True),
+            mock.patch("pathlib.Path.exists", return_value=True),
+            mock.patch("pathlib.Path.read_text", return_value="# x\nA_KEY=file\nB_KEY = 'quoted'\nbroken\n"),
+        ):
             model.load_env()
             self.assertEqual((os.environ["A_KEY"], os.environ["B_KEY"]), ("set", "quoted"))
 

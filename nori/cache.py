@@ -1,22 +1,28 @@
 """The chapter cache: one page per chapter, what it was made with, and moving a chapter out.
 
-    <book>_vi_cache/OEBPS__ch1.xhtml.html       translated page; edit it by hand, then rebuild
-                                     .meta.json       hashes of what shaped it
-                                     .lint.json       what lint found
-                                     .qa.json         what the model's review found, never applied
-                                     .qa_state.json   outcome of the one automatic retry
-                                     .pre-fix.html    the page before that retry
+<book>_vi_cache/OEBPS__ch1.xhtml.html       translated page; edit it by hand, then rebuild
+                                 .meta.json       hashes of what shaped it
+                                 .lint.json       what lint found
+                                 .qa.json         what the model's review found, never applied
+                                 .qa_state.json   outcome of the one automatic retry
+                                 .pre-fix.html    the page before that retry
 """
+
 from __future__ import annotations
 
 import itertools
-import os
 from pathlib import Path
 
 from nori.files import read_json, write_json, write_text
 
 PAGE, META, LINT, REVIEW, STATE, BEFORE_RETRY = (
-    ".html", ".meta.json", ".lint.json", ".qa.json", ".qa_state.json", ".pre-fix.html")
+    ".html",
+    ".meta.json",
+    ".lint.json",
+    ".qa.json",
+    ".qa_state.json",
+    ".pre-fix.html",
+)
 ENDINGS = (PAGE, META, LINT, REVIEW, STATE, BEFORE_RETRY)
 
 
@@ -28,7 +34,7 @@ def read_chapter(cache_dir: Path, doc: str) -> str | None:
     """The cached page; None when there is none or it is empty or unreadable."""
     try:
         html = chapter_file(cache_dir, doc, PAGE).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return None
     return html if html.strip() else None
 
@@ -47,7 +53,12 @@ def retire(cache_dir: Path, docs: list) -> Path | None:
 
     A report left behind would pass for a review of the next translation.
     """
-    files = [path for doc in dict.fromkeys(docs) for ending in ENDINGS if (path := chapter_file(cache_dir, doc, ending)).exists()]
+    files = [
+        path
+        for doc in dict.fromkeys(docs)
+        for ending in ENDINGS
+        if (path := chapter_file(cache_dir, doc, ending)).exists()
+    ]
     if not files:
         return None
     for number in itertools.count(1):
@@ -58,7 +69,7 @@ def retire(cache_dir: Path, docs: list) -> Path | None:
         except FileExistsError:
             continue
     for path in files:
-        os.replace(path, target / path.name)
+        path.replace(target / path.name)
     return target
 
 

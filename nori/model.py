@@ -2,6 +2,7 @@
 
 A run never switches provider by itself: another host changes the wording mid-book.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -32,14 +33,30 @@ class Provider:
 
 PROVIDERS = {
     "openrouter": Provider(
-        "OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "deepseek/deepseek-v4.1-flash",
-        "OPENROUTER_API_KEY", "https://openrouter.ai/settings/keys",
-        chunk_words=2500, max_answer=12000, delay=1, retry_wait=60, quota_words=("per day",)),
+        "OpenRouter",
+        "https://openrouter.ai/api/v1/chat/completions",
+        "deepseek/deepseek-v4.1-flash",
+        "OPENROUTER_API_KEY",
+        "https://openrouter.ai/settings/keys",
+        chunk_words=2500,
+        max_answer=12000,
+        delay=1,
+        retry_wait=60,
+        quota_words=("per day",),
+    ),
     # Its 8192-token answer limit leaves less room for Vietnamese, hence the smaller chunk.
     "deepseek": Provider(
-        "DeepSeek", "https://api.deepseek.com/chat/completions", "deepseek-flash",
-        "DEEPSEEK_API_KEY", "https://platform.deepseek.com/api_keys",
-        chunk_words=2000, max_answer=8192, delay=0, retry_wait=10, quota_words=("balance", "quota")),
+        "DeepSeek",
+        "https://api.deepseek.com/chat/completions",
+        "deepseek-flash",
+        "DEEPSEEK_API_KEY",
+        "https://platform.deepseek.com/api_keys",
+        chunk_words=2000,
+        max_answer=8192,
+        delay=0,
+        retry_wait=10,
+        quota_words=("balance", "quota"),
+    ),
 }
 DEFAULT_PROVIDER = "openrouter"
 # One pinned host, so quality and context length cannot change in the middle of a book.
@@ -82,8 +99,9 @@ class Backend:
             object.__setattr__(self, "model", PROVIDERS[self.provider].default_model)
 
 
-def load_env(path: Path = Path(__file__).resolve().parents[1] / ".env") -> None:
+def load_env() -> None:
     """KEY=VALUE lines into os.environ; a variable that is already set wins."""
+    path = Path(__file__).resolve().parents[1] / ".env"
     if not path.exists():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -152,17 +170,20 @@ def usage_summary() -> str:
     if not USAGE["requests"]:
         return ""
     cost = f", ${USAGE['cost']:.4f}" if USAGE["cost"] else ""
-    return (f"Usage: {USAGE['requests']} request(s), {int(USAGE['input']):,} in"
-            f" ({int(USAGE['cached']):,} cached), {int(USAGE['output']):,} out{cost}")
+    return (
+        f"Usage: {USAGE['requests']} request(s), {int(USAGE['input']):,} in"
+        f" ({int(USAGE['cached']):,} cached), {int(USAGE['output']):,} out{cost}"
+    )
 
 
 def is_deepseek_peak(when: float | None = None) -> bool:
-    now = datetime.datetime.fromtimestamp(time.time() if when is None else when, datetime.timezone.utc)
+    now = datetime.datetime.fromtimestamp(time.time() if when is None else when, datetime.UTC)
     return now.weekday() < 5 and any(start <= now.hour < end for start, end in DEEPSEEK_PEAK_UTC)
 
 
-def request_body(backend: Backend, system: str, user: str, temperature: float, max_tokens: int,
-                 json_mode: bool) -> dict:
+def request_body(
+    backend: Backend, system: str, user: str, temperature: float, max_tokens: int, json_mode: bool
+) -> dict:
     body = {
         "model": backend.model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -194,7 +215,7 @@ def _error_message(error: urllib.error.HTTPError) -> str:
     text = error.read().decode(errors="replace")
     try:
         return json.loads(text)["error"]["message"][:300]
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         return text[:300]
 
 
@@ -204,21 +225,30 @@ def _not_served(backend: Backend, problem: str) -> str:
         return f"{problem}. Không có máy chủ nào nhận model {backend.model}"
     lines = Path(__file__).read_text(encoding="utf-8").splitlines()
     line = next(n for n, text in enumerate(lines, 1) if text.startswith("OPENROUTER_HOST ="))
-    return (f"máy chủ {OPENROUTER_HOST} không phục vụ model {backend.model} ({problem}). "
-            f"Xem máy chủ đang có: https://openrouter.ai/api/v1/models/{backend.model}/endpoints. "
-            f"Chọn một máy chủ rồi đổi OPENROUTER_HOST ở nori/model.py:{line}")
+    return (
+        f"máy chủ {OPENROUTER_HOST} không phục vụ model {backend.model} ({problem}). "
+        f"Xem máy chủ đang có: https://openrouter.ai/api/v1/models/{backend.model}/endpoints. "
+        f"Chọn một máy chủ rồi đổi OPENROUTER_HOST ở nori/model.py:{line}"
+    )
 
 
 def _retry_after(error: urllib.error.HTTPError, default: float) -> float:
     try:
         seconds = float(error.headers["Retry-After"])
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         seconds = default
     return min(max(1, seconds), 120)
 
 
-def ask(backend: Backend, system: str, user: str, *, temperature: float = TEMPERATURE,
-        max_tokens: int = MAX_TOKENS, json_mode: bool = False) -> str:
+def ask(
+    backend: Backend,
+    system: str,
+    user: str,
+    *,
+    temperature: float = TEMPERATURE,
+    max_tokens: int = MAX_TOKENS,
+    json_mode: bool = False,
+) -> str:
     """One answer. Rate limits wait and move to the next key; anything else is raised."""
     about = PROVIDERS[backend.provider]
     data = json.dumps(request_body(backend, system, user, temperature, max_tokens, json_mode)).encode()
@@ -230,8 +260,7 @@ def ask(backend: Backend, system: str, user: str, *, temperature: float = TEMPER
             time.sleep(about.delay)
             if STOP.is_set():
                 raise BackendUnusable("đã dừng, không gửi thêm")
-            request = urllib.request.Request(
-                about.url, data=data, headers=_headers(next_key(backend.provider)))
+            request = urllib.request.Request(about.url, data=data, headers=_headers(next_key(backend.provider)))
             try:
                 with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                     answer = json.loads(response.read())
@@ -255,7 +284,7 @@ def ask(backend: Backend, system: str, user: str, *, temperature: float = TEMPER
             try:
                 choice = answer["choices"][0]
                 content, reason = choice["message"]["content"], choice.get("finish_reason")
-            except (KeyError, IndexError, TypeError):
+            except KeyError, IndexError, TypeError:
                 content = reason = None
             if reason == "length":
                 raise AnswerCut(f"{about.label}: trả lời bị cắt vì quá dài")

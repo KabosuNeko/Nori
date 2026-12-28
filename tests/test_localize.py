@@ -1,4 +1,5 @@
 """Language, titles, contents and page direction."""
+
 import unittest
 from unittest import mock
 
@@ -33,19 +34,20 @@ class TestLabels(unittest.TestCase):
 
     def test_chapter_title_is_kept_without_a_translated_toc(self):
         for label, want in (
-                ("Chapter 1: The Beginning", "Chương 1: The Beginning"),
-                ("Chapter 1 - The Beginning", "Chương 1: The Beginning"),
-                ("Chapter 1 The Beginning", "Chương 1: The Beginning"),
-                ("Chapter 1. The Beginning", "Chương 1: The Beginning"),
-                ("Chapter 1.5: Interlude", "Chương 1.5: Interlude"),
-                ("Chapter 1", "Chương 1"),
-                ("Chapter 1:", "Chương 1"),
-                ("第1章 始まり", "Chương 1: 始まり"),
-                ("第1章：始まり", "Chương 1: 始まり"),
-                ("第1章", "Chương 1"),
-                ("第一章 开始", "Chương 1: 开始"),
-                ("第十二章-开始", "Chương 12: 开始"),
-                ("第十二章", "Chương 12")):
+            ("Chapter 1: The Beginning", "Chương 1: The Beginning"),
+            ("Chapter 1 - The Beginning", "Chương 1: The Beginning"),
+            ("Chapter 1 The Beginning", "Chương 1: The Beginning"),
+            ("Chapter 1. The Beginning", "Chương 1: The Beginning"),
+            ("Chapter 1.5: Interlude", "Chương 1.5: Interlude"),
+            ("Chapter 1", "Chương 1"),
+            ("Chapter 1:", "Chương 1"),
+            ("第1章 始まり", "Chương 1: 始まり"),
+            ("第1章：始まり", "Chương 1: 始まり"),
+            ("第1章", "Chương 1"),
+            ("第一章 开始", "Chương 1: 开始"),
+            ("第十二章-开始", "Chương 12: 开始"),
+            ("第十二章", "Chương 12"),
+        ):
             with self.subTest(label):
                 self.assertEqual(localize.localize_label(label, {}), want)
         translated = {"Chapter 1: Leah": "Chương 1: Khởi đầu"}
@@ -63,13 +65,23 @@ class TestBook(BookCase):
 
     def book(self, extra=None, opf=lambda text: text):
         make_book(self.dir / "a.epub")
-        text = read_zip(self.dir / "a.epub")["OEBPS/content.opf"].decode().replace("Sample Novel", "EXP Is Golden: Volume 1")
+        text = (
+            read_zip(self.dir / "a.epub")["OEBPS/content.opf"]
+            .decode()
+            .replace("Sample Novel", "EXP Is Golden: Volume 1")
+        )
         make_book(self.dir / "a.epub", extra={"OEBPS/content.opf": opf(text).encode(), **(extra or {})})
         return epub.read_epub(self.dir / "a.epub")
 
-    NCX = (f'<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><docTitle><text>EXP Is Golden: Volume 1</text></docTitle><navMap>'
-           + "".join(f"<navPoint><navLabel><text>{t}</text></navLabel></navPoint>"
-                     for t in ("Cover", "Chapter 1: Leah", "Chapter 1.5: Tea", "Copyright")) + "</navMap></ncx>")
+    NCX = (
+        '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">'
+        "<docTitle><text>EXP Is Golden: Volume 1</text></docTitle><navMap>"
+        + "".join(
+            f"<navPoint><navLabel><text>{t}</text></navLabel></navPoint>"
+            for t in ("Cover", "Chapter 1: Leah", "Chapter 1.5: Tea", "Copyright")
+        )
+        + "</navMap></ncx>"
+    )
 
     def test_language_titles_and_contents(self):
         book = self.book({"OEBPS/toc.ncx": self.NCX.encode()})
@@ -100,17 +112,24 @@ class TestBook(BookCase):
         self.assertTrue(err.write.called)
 
     def test_vertical_book_becomes_horizontal_once(self):
-        rtl = lambda text: text.replace("<spine>", '<spine page-progression-direction="rtl">')
+        def rtl(text):
+            return text.replace("<spine>", '<spine page-progression-direction="rtl">')
+
         vertical = b"html { writing-mode: vertical-rl; }"
-        for extra, opf, changed in (({"OEBPS/style.css": vertical}, rtl, True), ({}, rtl, True),
-                                    ({"OEBPS/style.css": vertical}, str, True), ({}, str, False),
-                                    ({"OEBPS/x.xhtml": b"<p style='writing-mode: vertical-rl'>x</p>"}, str, True)):
+        for extra, opf, changed in (
+            ({"OEBPS/style.css": vertical}, rtl, True),
+            ({}, rtl, True),
+            ({"OEBPS/style.css": vertical}, str, True),
+            ({}, str, False),
+            ({"OEBPS/x.xhtml": b"<p style='writing-mode: vertical-rl'>x</p>"}, str, True),
+        ):
             book = self.book(extra, opf)
             for _ in range(2):
                 localize.localize_book(book, {})
             css = book["entries"]["OEBPS/style.css"].decode()
             self.assertEqual(css.count(localize.VERTICAL_CSS_MARKER), int(changed))
             self.assertNotIn('"rtl"', book["entries"]["OEBPS/content.opf"].decode())
+
 
 if __name__ == "__main__":
     unittest.main()

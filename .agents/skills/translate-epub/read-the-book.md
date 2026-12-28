@@ -8,7 +8,7 @@ Làm trước khi soạn file hỗ trợ. Kết quả là `books/<ten>/context.m
 Tách chữ từng chương, đánh số **theo spine** để khớp với `@chN` trong `cast.txt`:
 
 ```bash
-.venv/bin/python -m nori text books/<ten>
+uv run nori text books/<ten>
 ```
 
 Nó ghi mỗi mục vào `books/<ten>/source-txt/NNN.txt`.

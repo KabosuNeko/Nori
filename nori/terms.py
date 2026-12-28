@@ -1,11 +1,13 @@
 """Soi glossary với bản gốc: mục mâu thuẫn, mục không có trong sách, từ lặp nhiều còn thiếu.
 
-    python -m nori terms books/<ten>
+    uv run nori terms books/<ten>
 
 Chỉ là gợi ý để người hoặc agent chọn: có cả từ thường không cần đưa vào glossary.
 """
+
 import argparse
 import collections
+import itertools
 import re
 from pathlib import Path
 
@@ -16,14 +18,16 @@ from nori.support import load_support, term_pattern
 
 MIN_COUNT = 5
 SHOWN = 30
-STOP = set("""the and for are but not you all any can had her was one our out has him his how its may new now old
+STOP = set(
+    """the and for are but not you all any can had her was one our out has him his how its may new now old
     see two way who did get let say she too use that with have this will your from they know want been good much some
     time very when come here just like long make many more only over such take than them well were what into about
     after again before being could would should their there these those through while where which because really
     something anything nothing everything someone anyone everyone still even back down then also other another
     first last most little same right left going gonna said asked didn don doesn wasn couldn wouldn isn won it's
     every never always away around own off got yes yeah okay thing things look looked seemed made went came told
-    thought knew felt face eyes hand hands head voice mind day days people man men woman girl boy""".split())
+    thought knew felt face eyes hand hands head voice mind day days people man men woman girl boy""".split()  # noqa: SIM905  words are easier to read and add to as text
+)
 CJK_TERM = re.compile(r"[\u30a1-\u30fa\u30fc]{3,}|[\u4e00-\u9fff]{2,6}")
 
 
@@ -69,8 +73,11 @@ def main(argv=None) -> int:
     pairs = collections.Counter()
     for run in re.findall(r"[a-z’'-]+(?: [a-z’'-]+)+", bare):
         parts = run.split(" ")
-        pairs.update(f"{a} {b}" for a, b in zip(parts, parts[1:])
-                     if len(a) > 3 and len(b) > 3 and a not in STOP and b not in STOP)
+        pairs.update(
+            f"{a} {b}"
+            for a, b in itertools.pairwise(parts)
+            if len(a) > 3 and len(b) > 3 and a not in STOP and b not in STOP
+        )
     pairs.update(CJK_TERM.findall(bare))
     found.update({p: (n, "cụm lặp lại") for p, n in pairs.items() if n >= MIN_COUNT})
 

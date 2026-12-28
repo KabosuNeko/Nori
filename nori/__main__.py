@@ -1,4 +1,5 @@
-"""python -m nori <lệnh> ...; thêm --help sau mỗi lệnh để xem cách dùng."""
+"""uv run nori <lệnh> ...; thêm --help sau mỗi lệnh để xem cách dùng."""
+
 import importlib
 import sys
 
@@ -25,8 +26,10 @@ COMMANDS = {
 def main() -> int:
     name = sys.argv[1] if len(sys.argv) > 1 else ""
     if name not in COMMANDS:
-        print(__doc__ + "\n" + "\n".join(f"  {k:<12} {v[1]}" for k, v in COMMANDS.items()),
-              file=sys.stdout if name in ("-h", "--help") else sys.stderr)
+        print(
+            __doc__ + "\n" + "\n".join(f"  {k:<12} {v[1]}" for k, v in COMMANDS.items()),
+            file=sys.stdout if name in ("-h", "--help") else sys.stderr,
+        )
         return 0 if name in ("-h", "--help") else 2
     # Imported on demand: pdf needs packages the rest does not.
     module, function = COMMANDS[name][0].split(".")

@@ -1,4 +1,5 @@
 """status, mark, retranslate and text on a folder in books/."""
+
 import hashlib
 import os
 import time
@@ -23,8 +24,8 @@ class TestRetire(BookCase):
         for round_ in ("run-1", "run-2"):
             write_text(cache / "a.x.html", round_)
             self.assertEqual(retire(cache, ["a.x"]), self.dir / "old-cache" / round_)
-            self.assertEqual(set(os.listdir(cache)), others)
-        self.assertEqual(set(os.listdir(self.dir / "old-cache" / "run-1")), mine)
+            self.assertEqual({p.name for p in cache.iterdir()}, others)
+        self.assertEqual({p.name for p in (self.dir / "old-cache" / "run-1").iterdir()}, mine)
         self.assertIsNone(retire(cache, ["a.x"]))
 
 
@@ -35,7 +36,8 @@ class FolderCase(BookCase):
         self.folder.mkdir()
         make_book(self.folder / "source.epub")
         (self.folder / "source.sha256").write_text(
-            hashlib.sha256((self.folder / "source.epub").read_bytes()).hexdigest() + "  source.epub\n")
+            hashlib.sha256((self.folder / "source.epub").read_bytes()).hexdigest() + "  source.epub\n"
+        )
 
     def write(self, *names, text=""):
         for name in names:
@@ -43,8 +45,12 @@ class FolderCase(BookCase):
 
     def translate(self):
         self.fake = FakeModel()
-        self.assertEqual(self.run_command(run.main, self.folder / "source.epub", "--out", self.folder / "translated.epub",
-                                          fake=self.fake)[0], 0)
+        self.assertEqual(
+            self.run_command(
+                run.main, self.folder / "source.epub", "--out", self.folder / "translated.epub", fake=self.fake
+            )[0],
+            0,
+        )
 
     def next_step(self):
         """Last line of status."""
@@ -70,7 +76,9 @@ class TestStatus(FolderCase):
         self.translate()
         self.assertIn("nori dialogue", self.next_step())
         self.assertIn("address.md chưa có chương 1, 2", self.shown)
-        self.write("address.md", text="# Xưng hô\n\n|Chương|Lời thoại|Chỗ sai|\n|---|---|---|\n|1|0||\n2 chỗ chưa chắc\n")
+        self.write(
+            "address.md", text="# Xưng hô\n\n|Chương|Lời thoại|Chỗ sai|\n|---|---|---|\n|1|0||\n2 chỗ chưa chắc\n"
+        )
         self.next_step()
         self.assertIn("address.md chưa có chương 2\n", self.shown)
         self.write("address.md", text="|1|0||\n| 2 | 3 | [4] tôi -> tao |\n")
@@ -89,7 +97,7 @@ class TestStatus(FolderCase):
         os.utime(self.folder / "glossary.txt", (later, later))
         self.assertIn("hỏi lần một", self.next_step())
         self.assertIn("cũ: chương 2, đổi glossary", self.shown)
-        with open(self.folder / "source.epub", "ab") as f:
+        with (self.folder / "source.epub").open("ab") as f:
             f.write(b" ")
         self.assertIn("bản gốc đã bị đổi", self.next_step())
 
@@ -110,8 +118,13 @@ class TestStatus(FolderCase):
         os.utime(page, (later, later))
         self.next_step()
         self.assertIn("work/ sửa sau lần kiểm tra cuối", self.shown)
-        write_json(self.folder / "check.json", {
-            "formatted_sha256": hashlib.sha256((self.folder / "formatted.epub").read_bytes()).hexdigest(), "results": {"A": "ĐẠT"}})
+        write_json(
+            self.folder / "check.json",
+            {
+                "formatted_sha256": hashlib.sha256((self.folder / "formatted.epub").read_bytes()).hexdigest(),
+                "results": {"A": "ĐẠT"},
+            },
+        )
         os.utime(self.folder / "formatted.epub", (later, later))
         self.assertIn("mở từng ảnh", self.next_step())
 
@@ -121,9 +134,11 @@ class TestStatus(FolderCase):
             z.extractall(self.folder / "work")
         mine = (self.folder / "source.sha256").read_text(encoding="utf-8")
         moved = "0" * 64 + "  books/khong-con/Sách tải về.epub\n"
-        for recorded, result in ((mine, "Bản gốc không đổi: ĐẠT\n"),
-                                 (moved + mine, "Bản gốc không đổi: ĐẠT, đã dời đi: books/khong-con/Sách tải về.epub\n"),
-                                 (moved, "Bản gốc không đổi: CHƯA ĐẠT, source.epub khác mã đã ghi\n")):
+        for recorded, result in (
+            (mine, "Bản gốc không đổi: ĐẠT\n"),
+            (moved + mine, "Bản gốc không đổi: ĐẠT, đã dời đi: books/khong-con/Sách tải về.epub\n"),
+            (moved, "Bản gốc không đổi: CHƯA ĐẠT, source.epub khác mã đã ghi\n"),
+        ):
             with self.subTest(recorded):
                 self.write("source.sha256", text=recorded)
                 with mock.patch("shutil.which", return_value=None):  # epubcheck has nothing to say here
@@ -180,7 +195,7 @@ class TestRetranslate(FolderCase):
 class TestText(FolderCase):
     def test_files_carry_the_spine_number(self):
         self.assertEqual(self.run_command(workspace.text, self.folder)[0], 0)
-        self.assertEqual(sorted(os.listdir(self.folder / "source-txt")), ["001.txt", "002.txt"])
+        self.assertEqual(sorted(p.name for p in (self.folder / "source-txt").iterdir()), ["001.txt", "002.txt"])
         self.assertIn("He opened the letter", (self.folder / "source-txt" / "002.txt").read_text(encoding="utf-8"))
 
 

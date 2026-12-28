@@ -1,4 +1,5 @@
 """glossary.txt, cast.txt and instructions.txt."""
+
 import unittest
 
 from helpers import BookCase
@@ -8,12 +9,18 @@ from nori.support import cast_hint, glossary_notes, load_support, parse_cast, pa
 
 class TestGlossary(unittest.TestCase):
     def test_aliases_policies_and_comments(self):
-        terms = parse_glossary("# c\n\nHero|Heroine\tAnh hùng\tPreferred\nVillain\tKẻ xấu|Tên xấu\tforbidden\nOld  Man\tÔng già\n")
-        self.assertEqual([(t.names, t.policy) for t in terms], [
-            (("Hero", "Heroine"), "preferred"), (("Villain",), "forbidden"), (("Old Man",), "hard_locked")])
-        self.assertEqual(glossary_notes(terms, "The heroine met the Villain."),
-                         "- Hero (also: Heroine) => Anh hùng (preferred; keep consistent)\n"
-                         "- Villain: DO NOT render as Kẻ xấu / Tên xấu (forbidden)")
+        terms = parse_glossary(
+            "# c\n\nHero|Heroine\tAnh hùng\tPreferred\nVillain\tKẻ xấu|Tên xấu\tforbidden\nOld  Man\tÔng già\n"
+        )
+        self.assertEqual(
+            [(t.names, t.policy) for t in terms],
+            [(("Hero", "Heroine"), "preferred"), (("Villain",), "forbidden"), (("Old Man",), "hard_locked")],
+        )
+        self.assertEqual(
+            glossary_notes(terms, "The heroine met the Villain."),
+            "- Hero (also: Heroine) => Anh hùng (preferred; keep consistent)\n"
+            "- Villain: DO NOT render as Kẻ xấu / Tên xấu (forbidden)",
+        )
 
     def test_a_line_that_would_be_ignored_is_an_error(self):
         """Spaces instead of a tab used to drop the term without a word."""
@@ -56,10 +63,16 @@ class TestCast(unittest.TestCase):
 
 class TestLoad(BookCase):
     def test_file_of_the_book_beats_the_shared_one_and_missing_is_fine(self):
-        for name, text in (("v1.cast.txt", "A\tone"), ("cast.txt", "A\tall"), ("glossary.txt", "# c\nHero\tAnh hùng\n")):
+        for name, text in (
+            ("v1.cast.txt", "A\tone"),
+            ("cast.txt", "A\tall"),
+            ("glossary.txt", "# c\nHero\tAnh hùng\n"),
+        ):
             (self.dir / name).write_text(text, encoding="utf-8")
         support = load_support(self.dir / "v1.epub")
-        self.assertEqual((support.cast.static, support.glossary_text, support.instructions), ("A\tone", "Hero\tAnh hùng\n", ""))
+        self.assertEqual(
+            (support.cast.static, support.glossary_text, support.instructions), ("A\tone", "Hero\tAnh hùng\n", "")
+        )
         self.assertEqual([p.name for p in support.files], ["glossary.txt", "v1.cast.txt"])
         self.assertEqual(load_support(self.dir / "v2.epub").cast.static, "A\tall")
 

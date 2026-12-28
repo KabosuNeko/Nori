@@ -1,37 +1,45 @@
 """Tests for repair.py. Every EPUB here is generated; no book content."""
+
 import contextlib
 import io
-import os
 import struct
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 from unittest import mock
 
 from nori import __main__, compare, epub, repair
 
 PNG = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 600, 900) + b"\x08\x02\0\0\0"
-CONTAINER = ('<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
-             '<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
-             '</rootfiles></container>')
+CONTAINER = (
+    '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+    '<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+    "</rootfiles></container>"
+)
 
 
 def page(body, title="Trang", doctype="<!DOCTYPE html>"):
-    return (f'<?xml version="1.0" encoding="utf-8"?>\n{doctype}\n<html xmlns="http://www.w3.org/1999/xhtml">'
-            f"<head><title>{title}</title></head><body>{body}</body></html>")
+    return (
+        f'<?xml version="1.0" encoding="utf-8"?>\n{doctype}\n<html xmlns="http://www.w3.org/1999/xhtml">'
+        f"<head><title>{title}</title></head><body>{body}</body></html>"
+    )
 
 
-def make_epub(path, docs, *, version="3.0", spine_attrs="", guide="", extra=None, mimetype_first=True,
-              meta="", spine=None):
+def make_epub(
+    path, docs, *, version="3.0", spine_attrs="", guide="", extra=None, mimetype_first=True, meta="", spine=None
+):
     """docs: {file name: xhtml}; spine order is `spine` or the dict order."""
     extra = extra or {}
     items = "".join(f'<item id="d{i}" href="{n}" media-type="application/xhtml+xml"/>' for i, n in enumerate(docs))
     ids = {n: f"d{i}" for i, n in enumerate(docs)}
     refs = "".join(f'<itemref idref="{ids[n]}"/>' for n in (spine or docs))
-    opf = (f'<package xmlns="http://www.idpf.org/2007/opf" version="{version}" unique-identifier="id">'
-           '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Sách &amp; thử</dc:title>'
-           f'<dc:language>vi</dc:language><dc:identifier id="id">x</dc:identifier>{meta}</metadata>'
-           f"<manifest>{items}</manifest><spine{spine_attrs}>{refs}</spine>{guide}</package>")
+    opf = (
+        f'<package xmlns="http://www.idpf.org/2007/opf" version="{version}" unique-identifier="id">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Sách &amp; thử</dc:title>'
+        f'<dc:language>vi</dc:language><dc:identifier id="id">x</dc:identifier>{meta}</metadata>'
+        f"<manifest>{items}</manifest><spine{spine_attrs}>{refs}</spine>{guide}</package>"
+    )
     entries = [("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf)]
     entries += [(f"OEBPS/{n}", d) for n, d in docs.items()] + list(extra.items())
     entries.insert(0 if mimetype_first else 1, ("mimetype", "application/epub+zip"))
@@ -44,14 +52,14 @@ class RepairCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.dir = tmp.name
-        self.src = os.path.join(self.dir, "sach.epub")
-        self.out = os.path.join(self.dir, "moi.epub")
+        self.dir = Path(tmp.name)
+        self.src = self.dir / "sach.epub"
+        self.out = self.dir / "moi.epub"
 
     def run_cli(self, *argv):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = __main__.call(repair.main, [self.src, *argv])
+            code = __main__.call(repair.main, [str(a) for a in (self.src, *argv)])
         return code, buf.getvalue()
 
     def apply(self):
@@ -65,39 +73,39 @@ class RepairCase(unittest.TestCase):
             return z.read(name)
 
     def assert_no_output(self):
-        self.assertEqual(os.listdir(self.dir), ["sach.epub"])
+        self.assertEqual(list(self.dir.iterdir()), [self.src])
 
 
 class TestCommandLine(RepairCase):
     def test_report_writes_nothing(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1>", title="")})
-        before = open(self.src, "rb").read()
+        before = self.src.read_bytes()
         code, text = self.run_cli()
         self.assertEqual(code, 0)
         self.assertIn("title", text)
-        self.assertEqual(open(self.src, "rb").read(), before)
+        self.assertEqual(self.src.read_bytes(), before)
         self.assert_no_output()
 
     def test_apply_says_epubcheck_was_not_run_and_keeps_source(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1>", title="")})
-        before = open(self.src, "rb").read()
+        before = self.src.read_bytes()
         self.assertIn("chưa chạy EPUBCheck", self.apply())
-        self.assertEqual(open(self.src, "rb").read(), before)
+        self.assertEqual(self.src.read_bytes(), before)
 
     def test_refuses_source_symlink_existing_and_dangling_out(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1>", title="")})
-        before = open(self.src, "rb").read()
-        link = os.path.join(self.dir, "link.epub")
-        os.symlink(self.src, link)
-        dangling = os.path.join(self.dir, "dangling.epub")
-        os.symlink(os.path.join(self.dir, "khong-co.epub"), dangling)
-        other = os.path.join(self.dir, "co-san.epub")
-        open(other, "wb").write(b"giu nguyen")
+        before = self.src.read_bytes()
+        link = self.dir / "link.epub"
+        link.symlink_to(self.src)
+        dangling = self.dir / "dangling.epub"
+        dangling.symlink_to(self.dir / "khong-co.epub")
+        other = self.dir / "co-san.epub"
+        other.write_bytes(b"giu nguyen")
         for out in (self.src, link, dangling, other):
             code, _text = self.run_cli("--out", out)
             self.assertEqual(code, 1, out)
-        self.assertEqual(open(self.src, "rb").read(), before)
-        self.assertEqual(open(other, "rb").read(), b"giu nguyen")
+        self.assertEqual(self.src.read_bytes(), before)
+        self.assertEqual(other.read_bytes(), b"giu nguyen")
 
     def test_clean_book_has_no_fix_and_writes_nothing(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1><p>Một câu.</p>")})
@@ -108,7 +116,7 @@ class TestCommandLine(RepairCase):
         self.assert_no_output()
 
     def test_unreadable_file_is_an_error(self):
-        open(self.src, "wb").write(b"khong phai zip")
+        self.src.write_bytes(b"khong phai zip")
         code, _text = self.run_cli()
         self.assertEqual(code, 1)
 
@@ -121,6 +129,7 @@ class TestSafety(RepairCase):
         def faulty(book, out, changed):
             entries = {n: d.replace(old, new) for n, d in book["entries"].items()}
             real({**book, "entries": entries}, out, changed)
+
         with mock.patch.object(repair, "write_epub", faulty):
             code, text = self.run_cli("--out", self.out)
         self.assertEqual(code, 1, text)
@@ -139,9 +148,15 @@ class TestSafety(RepairCase):
 
     def test_structure_changes_are_refused(self):
         body = '<p class="a" id="i">x <i>y</i> <a href="#i">z</a></p>'
-        for old, new in ((b'class="a"', b'class="b"'), (b'id="i"', b'id="j"'), (b'href="#i"', b'href="#k"'),
-                         (b"<i>y</i>", b"y"), (b"<i>y</i>", b"<b>y</b>"), (b"x <i>", b"<i>x "),
-                         (b"<body>", b'<body class="q">')):
+        for old, new in (
+            (b'class="a"', b'class="b"'),
+            (b'id="i"', b'id="j"'),
+            (b'href="#i"', b'href="#k"'),
+            (b"<i>y</i>", b"y"),
+            (b"<i>y</i>", b"<b>y</b>"),
+            (b"x <i>", b"<i>x "),
+            (b"<body>", b'<body class="q">'),
+        ):
             with self.subTest(new):
                 make_epub(self.src, {"a.xhtml": page(body, title="")})
                 self.assertIn("cấu trúc", self.broken_apply(old, new))
@@ -189,6 +204,7 @@ class TestSafety(RepairCase):
             result = real(path)
             result.fixes["mãi không xong"] = ["x"]
             return result
+
         with mock.patch.object(repair, "inspect_epub", never_done):
             code, text = self.run_cli("--out", self.out)
         self.assertEqual(code, 1)
@@ -215,20 +231,23 @@ class TestPackaging(RepairCase):
         self.assertEqual(self.read("mimetype"), b"application/epub+zip")
 
     def test_dotdot_path_is_normalized_and_image_kept(self):
-        make_epub(self.src, {"a.xhtml": page('<p>x</p><img src="../Images/i.png" alt=""/>')},
-                  extra={"OEBPS/../Images/i.png": PNG})
+        make_epub(
+            self.src,
+            {"a.xhtml": page('<p>x</p><img src="../Images/i.png" alt=""/>')},
+            extra={"OEBPS/../Images/i.png": PNG},
+        )
         self.apply()
         self.assertEqual(self.read("Images/i.png"), PNG)
         self.assertIn(b'src="../Images/i.png"', self.read("OEBPS/a.xhtml"))
 
     def test_dotdot_twin_is_merged_only_when_identical(self):
-        make_epub(self.src, {"a.xhtml": page("<p>x</p>")},
-                  extra={"Images/i.png": PNG, "OEBPS/../Images/i.png": PNG})
+        make_epub(self.src, {"a.xhtml": page("<p>x</p>")}, extra={"Images/i.png": PNG, "OEBPS/../Images/i.png": PNG})
         self.apply()
         self.assertEqual(self.read("Images/i.png"), PNG)
-        os.unlink(self.out)
-        make_epub(self.src, {"a.xhtml": page("<p>x</p>")},
-                  extra={"Images/i.png": PNG, "OEBPS/../Images/i.png": PNG + b"\0"})
+        self.out.unlink()
+        make_epub(
+            self.src, {"a.xhtml": page("<p>x</p>")}, extra={"Images/i.png": PNG, "OEBPS/../Images/i.png": PNG + b"\0"}
+        )
         self.assertEqual(self.run_cli("--out", self.out)[0], 1)
         self.assert_no_output()
 
@@ -239,9 +258,14 @@ class TestPackaging(RepairCase):
 
     def test_empty_title_uses_heading_then_book_title(self):
         svg = "<svg xmlns='http://www.w3.org/2000/svg'><title></title></svg>"
-        make_epub(self.src, {"a.xhtml": page("<h2>Một &lt; <i>hai</i></h2>", title="  "),
-                             "b.html": page(f"<p>x</p>{svg}", title="").replace("<title></title>", "<title/>", 1),
-                             "c.xhtml": page("<p>x</p>", title="Giữ")})
+        make_epub(
+            self.src,
+            {
+                "a.xhtml": page("<h2>Một &lt; <i>hai</i></h2>", title="  "),
+                "b.html": page(f"<p>x</p>{svg}", title="").replace("<title></title>", "<title/>", 1),
+                "c.xhtml": page("<p>x</p>", title="Giữ"),
+            },
+        )
         self.apply()
         self.assertIn("<title>Một &lt; hai</title>", self.read("OEBPS/a.xhtml").decode())
         b = self.read("OEBPS/b.html").decode()
@@ -273,9 +297,12 @@ class TestPackaging(RepairCase):
         ncx = '<ncx><navPoint id="a" playorder="1"/><navPoint id="b" playorder="{}"/><text>playorder="1"</text></ncx>'
         make_epub(self.src, {"a.xhtml": page("<p>x</p>")}, extra={"OEBPS/toc.ncx": ncx.format(2)})
         self.apply()
-        self.assertEqual(self.read("OEBPS/toc.ncx").decode(),
-                         ncx.format(2).replace(' playorder="1"/>', ' playOrder="1"/>').replace(
-                             ' playorder="2"/>', ' playOrder="2"/>'))
+        self.assertEqual(
+            self.read("OEBPS/toc.ncx").decode(),
+            ncx.format(2)
+            .replace(' playorder="1"/>', ' playOrder="1"/>')
+            .replace(' playorder="2"/>', ' playOrder="2"/>'),
+        )
         make_epub(self.src, {"a.xhtml": page("<p>x</p>")}, extra={"OEBPS/toc.ncx": ncx.format(1)})
         result = repair.inspect_epub(self.src)
         self.assertEqual(result.fixes, {})
@@ -337,21 +364,26 @@ class TestCompare(RepairCase):
         make_epub(self.out, after, **(after_kw or {}))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = __main__.call(compare.main, [self.src, self.out])
+            code = __main__.call(compare.main, [str(self.src), str(self.out)])
         return code, buf.getvalue()
 
     def test_layout_changes_still_match(self):
         before = {"a.html": page('<div class="x">Chương 1</div><p>Một câu.“Hai” <i>ba</i></p><p>bốn</p>')}
-        after = {"c1.xhtml": page("<h1>Chương 1</h1>\n<p>Một câu.</p>\n<p>“Hai” <em>ba</em></p>"),
-                 "c2.xhtml": page("<p>bốn</p>")}
+        after = {
+            "c1.xhtml": page("<h1>Chương 1</h1>\n<p>Một câu.</p>\n<p>“Hai” <em>ba</em></p>"),
+            "c2.xhtml": page("<p>bốn</p>"),
+        }
         code, text = self.diff(before, after)
         self.assertEqual(code, 0, text)
         self.assertIn("KHỚP", text)
 
     def test_text_differences_show_page_and_both_sides(self):
         before = {"a.htm": page("<p>Câu đầu. Tôi đi học. Câu cuối.</p>")}
-        for changed, shown in (("Câu đầu. Tôi về nhà. Câu cuối.", "Tôi về nhà."), ("Câu đầu. Câu cuối.", "Tôi đi học."),
-                               ("Câu đầu. Tôi đi học. Thêm. Câu cuối.", "Thêm.")):
+        for changed, shown in (
+            ("Câu đầu. Tôi về nhà. Câu cuối.", "Tôi về nhà."),
+            ("Câu đầu. Câu cuối.", "Tôi đi học."),
+            ("Câu đầu. Tôi đi học. Thêm. Câu cuối.", "Thêm."),
+        ):
             with self.subTest(changed):
                 code, text = self.diff(before, {"b.xhtml": page(f"<p>{changed}</p>")})
                 self.assertEqual(code, 1)
@@ -361,13 +393,15 @@ class TestCompare(RepairCase):
 
     def test_difference_late_in_a_long_sentence_is_visible(self):
         long = "từ " * 200
-        code, text = self.diff({"a.xhtml": page(f"<p>{long}cũ xong.</p>")},
-                                  {"a.xhtml": page(f"<p>{long}mới xong.</p>")})
+        code, text = self.diff(
+            {"a.xhtml": page(f"<p>{long}cũ xong.</p>")}, {"a.xhtml": page(f"<p>{long}mới xong.</p>")}
+        )
         self.assertEqual(code, 1)
         self.assertIn("cũ xong.", text)
         self.assertIn("mới xong.", text)
-        code, text = self.diff({"a.xhtml": page("<p>Web rác Chương một. Hết.</p>")},
-                                  {"a.xhtml": page("<p>Chương một. Hết.</p>")})
+        code, text = self.diff(
+            {"a.xhtml": page("<p>Web rác Chương một. Hết.</p>")}, {"a.xhtml": page("<p>Chương một. Hết.</p>")}
+        )
         self.assertIn("chữ bị mất: 1", text)
 
     def test_glued_or_split_words_do_not_match(self):
@@ -378,8 +412,12 @@ class TestCompare(RepairCase):
                 self.assertIn("khoảng trắng", text)
 
     def test_lost_nbsp_does_not_match(self):
-        for a, b, expected in (("một\xa0 hai", "một hai", 1), ("một hai", "một\xa0hai", 1), ("một\xa0hai", "một&nbsp; hai", 0),
-                               ("một</p><p>\xa0</p><p>hai", "một</p><p>hai", 0)):
+        for a, b, expected in (
+            ("một\xa0 hai", "một hai", 1),
+            ("một hai", "một\xa0hai", 1),
+            ("một\xa0hai", "một&nbsp; hai", 0),
+            ("một</p><p>\xa0</p><p>hai", "một</p><p>hai", 0),
+        ):
             with self.subTest(b=b, a=a):
                 code, text = self.diff({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
                 self.assertEqual(code, expected, text)
@@ -390,13 +428,17 @@ class TestCompare(RepairCase):
         make_epub(self.out, {"a.xhtml": page("<p>đó. … Đó</p>")})
         self.assertEqual(compare.compare_epubs(self.src, self.out, True), {})
         make_epub(self.src, {"a.xhtml": page(f"<p>{before}</p>")})
-        for after, expected in (("Anh nói: “Ừ… đi, nhé em.” Rồi thôi.", 0), ("Anh nói: “Ừ… đi, nhé.” Rồi thôi.", 1),
-                                ("Anh nói: “Ừ… đi, nhéem.” Rồi thôi.", 1), ("Anh nói: “Ừ… đi nhé em.” Rồi thôi.", 1)):
+        for after, expected in (
+            ("Anh nói: “Ừ… đi, nhé em.” Rồi thôi.", 0),
+            ("Anh nói: “Ừ… đi, nhé.” Rồi thôi.", 1),
+            ("Anh nói: “Ừ… đi, nhéem.” Rồi thôi.", 1),
+            ("Anh nói: “Ừ… đi nhé em.” Rồi thôi.", 1),
+        ):
             with self.subTest(after):
                 make_epub(self.out, {"a.xhtml": page(f"<p>{after}</p>")})
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
-                    code = __main__.call(compare.main, [self.src, self.out, "--ignore-punctuation"])
+                    code = __main__.call(compare.main, [str(self.src), str(self.out), "--ignore-punctuation"])
                 self.assertEqual(code, expected, buf.getvalue())
 
     def test_reordered_spine_does_not_match(self):
@@ -417,15 +459,19 @@ class TestCompare(RepairCase):
     def test_images_match_by_content_not_name(self):
         def docs(src):
             return {"a.xhtml": page(f'<p>x</p><img src="{src}" alt=""/>')}
+
         old = {"extra": {"OEBPS/i.png": PNG, "OEBPS/j.png": PNG}}
-        cases = ((docs("k%201.png"), {"OEBPS/k 1.png": PNG}, 0),
-                 (docs("k.png"), {"OEBPS/k.png": PNG + b"1"}, 1),
-                 ({"a.xhtml": page("<p>x</p>")}, {"OEBPS/i.png": PNG}, 1),
-                 (docs("i.png"), {"OEBPS/i.png": PNG, "OEBPS/moi.png": PNG + b"1"}, 1))
+        cases = (
+            (docs("k%201.png"), {"OEBPS/k 1.png": PNG}, 0),
+            (docs("k.png"), {"OEBPS/k.png": PNG + b"1"}, 1),
+            ({"a.xhtml": page("<p>x</p>")}, {"OEBPS/i.png": PNG}, 1),
+            (docs("i.png"), {"OEBPS/i.png": PNG, "OEBPS/moi.png": PNG + b"1"}, 1),
+        )
         for after, extra, expected in cases:
             with self.subTest(extra):
                 code, text = self.diff(docs("i.png"), after, old, {"extra": extra})
                 self.assertEqual(code, expected, text)
+
 
 if __name__ == "__main__":
     unittest.main()

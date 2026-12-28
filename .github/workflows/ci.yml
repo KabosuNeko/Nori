@@ -5,63 +5,49 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.10", "3.14"]
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-      - name: Unit tests
-        run: python -m unittest discover -s tests
-      - name: Smoke (sample + dry-run)
-        run: |
-          python tests/sample.py en sample_en.epub
-          python -m nori translate sample_en.epub --dry-run --out test.epub
+      # setup-uv has no moving major tag, so it is pinned to a release.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --all-extras
+      - run: uv run --no-sync ruff check
+      - run: uv run --no-sync ruff format --check
+      - run: uv run --no-sync ty check
+      - run: uv run --no-sync python -m unittest discover -s tests
 
   epubcheck:
     runs-on: ubuntu-latest
+    env:
+      # Bump both here deliberately, together with make_sample().
+      EPUBCHECK: 5.4.0
+      EPUBCHECK_SHA256: 33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-      # The output must stay a valid EPUB 3 for e-readers, so the generated
-      # sample and the package the tool writes from it are validated. Bump the
-      # epubcheck version here deliberately, together with make_sample().
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --all-extras
       - name: Install EPUBCheck
         run: |
           command -v java >/dev/null || { sudo apt-get update && sudo apt-get install -y default-jre-headless; }
-          curl -sSL -o /tmp/epubcheck.zip \
-            https://github.com/w3c/epubcheck/releases/download/v5.1.0/epubcheck-5.1.0.zip
+          curl -fsSL -o /tmp/epubcheck.zip \
+            "https://github.com/w3c/epubcheck/releases/download/v$EPUBCHECK/epubcheck-$EPUBCHECK.zip"
+          echo "$EPUBCHECK_SHA256  /tmp/epubcheck.zip" | sha256sum -c -
           unzip -q /tmp/epubcheck.zip -d /tmp
-          java -version
-      - name: Build sample + output
+      - name: Build the sample and its dry-run
         run: |
-          python tests/sample.py en sample_en.epub
-          python -m nori translate sample_en.epub --dry-run --out test.epub
-      - name: Validate with EPUBCheck (EPUB 3.3)
+          uv run --no-sync python tests/sample.py en sample_en.epub
+          uv run --no-sync nori translate sample_en.epub --dry-run --out test.epub
+      # The dry-run never runs the rewrite path (placeholders, tag restore, nav
+      # localization), which is where a packaging bug would hide. This does, with
+      # a stubbed backend: no API key, no network.
+      - name: Translate the sample with a stubbed backend
         run: |
-          java -jar /tmp/epubcheck-5.1.0/epubcheck.jar sample_en.epub
-          java -jar /tmp/epubcheck-5.1.0/epubcheck.jar test.epub
-      # The dry-run above never runs the rewrite path (placeholders, tag
-      # restore, nav localization), which is exactly where a packaging bug
-      # would hide. Translate the sample with a stubbed backend and validate
-      # that package too — no API key, no network.
-      - name: Validate a translated package (stubbed backend)
-        run: |
-          python - <<'PY'
+          uv run --no-sync python - <<'PY'
           import json
           import sys
           from nori import model, run
@@ -74,4 +60,8 @@ jobs:
           model.ask = fake
           sys.exit(run.main(["sample_en.epub", "--out", "translated.epub"]))
           PY
-          java -jar /tmp/epubcheck-5.1.0/epubcheck.jar translated.epub
+      - name: Validate all three with EPUBCheck
+        run: |
+          for book in sample_en test translated; do
+            java -jar "/tmp/epubcheck-$EPUBCHECK/epubcheck.jar" "$book.epub"
+          done
