@@ -44,7 +44,7 @@ def save_chapter(cache_dir: Path, doc: str, html: str, config: dict | None) -> N
 
 
 def retire(cache_dir: Path, docs: list) -> Path | None:
-    """Move every file of these chapters to a new cache-cu/lan-N beside the cache; None when there was none.
+    """Move every file of these chapters to a new old-cache/run-N beside the cache; None when there was none.
 
     A report left behind would pass for a review of the next translation.
     """
@@ -52,7 +52,7 @@ def retire(cache_dir: Path, docs: list) -> Path | None:
     if not files:
         return None
     for number in itertools.count(1):
-        target = Path(cache_dir).absolute().parent / "cache-cu" / f"lan-{number}"
+        target = Path(cache_dir).absolute().parent / "old-cache" / f"run-{number}"
         try:
             target.mkdir(parents=True)
             break

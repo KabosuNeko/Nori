@@ -17,7 +17,7 @@ def main(argv=None) -> int:
     parser.add_argument("out", metavar="trial.epub", help="file mới")
     args = parser.parse_args(argv)
     if os.path.lexists(args.out):
-        parser.error(f"file đã tồn tại: {args.out}. Muốn thử lại thì dùng tên khác, ví dụ thu-2.epub")
+        parser.error(f"file đã tồn tại: {args.out}. Muốn thử lại thì dùng tên khác, ví dụ trial-2.epub")
     book = read_epub(args.source)
     if not 1 <= args.keep <= len(book["spine"]):
         parser.error(f"N phải từ 1 tới {len(book['spine'])}")

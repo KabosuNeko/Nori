@@ -171,7 +171,7 @@ class TestCacheReuse(RunCase):
         (self.cache / "OEBPS__chap1.xhtml.html").unlink()
         self.translate()
         self.assertEqual(self.fake.sent.count("QA"), 1)
-        self.assertTrue((self.dir / "cache-cu" / "lan-1" / "OEBPS__chap1.xhtml.qa.json").exists())
+        self.assertTrue((self.dir / "old-cache" / "run-1" / "OEBPS__chap1.xhtml.qa.json").exists())
 
     def test_svg_names_lowercased_by_an_earlier_version_are_restored(self):
         make_book(self.book, {"chap1": page('<div><svg viewBox="0 0 1 1"></svg></div><p>Hi.</p>')})

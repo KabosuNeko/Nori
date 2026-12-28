@@ -39,7 +39,7 @@ def shoot(book: Path, page: str, out: Path) -> bool:
     if skip:
         text = source.read_text(encoding="utf-8")
         hide = f"<style>body > :nth-child(-n+{int(skip)}) {{ display: none; }}</style></head>"
-        source = source.with_name("_chup_" + source.name)
+        source = source.with_name("_shot_" + source.name)
         source.write_text(text.replace("</head>", hide, 1), encoding="utf-8")
     with tempfile.TemporaryDirectory() as profile:
         subprocess.run(["firefox", "--headless", "--no-remote", "--profile", profile, f"--window-size={SCREEN}",
@@ -168,7 +168,7 @@ def main(argv=None) -> int:
         status["Chụp trang"] = "CHƯA CHỤP"
 
     # `status` reads this, so an edit made after the last check shows up.
-    write_json(folder / "check.json", {"sau_sha256": sha256(after.read_bytes()), "ket_qua": status})
+    write_json(folder / "check.json", {"formatted_sha256": sha256(after.read_bytes()), "results": status})
     print("\nTỔNG KẾT")
     for label, result in status.items():
         print(f"  {label}: {result}")
