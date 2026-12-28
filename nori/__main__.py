@@ -3,10 +3,14 @@ import importlib
 import sys
 
 COMMANDS = {
+    "status": ("workspace.status", "sách trong books/<tên>/ đã tới bước nào, bước kế là gì"),
+    "text": ("workspace.text", "tách chữ bản gốc, đánh số theo spine"),
     "terms": ("terms.main", "soi glossary với bản gốc"),
     "trial": ("trial.main", "cắt sách còn N mục đầu để dịch thử"),
     "translate": ("run.main", "dịch; --dry-run, --lint và --text không dịch cả cuốn"),
+    "retranslate": ("workspace.retranslate", "đưa chương được chọn ra khỏi cache để dịch lại"),
     "pronouns": ("pronouns.main", "đổi đại từ trong lời thoại của một chương đã dịch"),
+    "mark": ("workspace.mark", "ghi mốc: đã duyệt, đã đối chiếu, đã xem ảnh"),
     "repair": ("repair.main", "báo cáo EPUB; có --out thì sửa phần đóng gói"),
     "punctuation": ("punctuation.main", "chuẩn dấu câu trong work/"),
     "pack": ("pack.main", "đóng gói work/ rồi chạy trọn vòng kiểm tra"),
