@@ -195,6 +195,17 @@ class TestSkills(unittest.TestCase):
             out = self.run_script("dem_thuat_ngu.py", tmp).stdout
             self.assertNotRegex(out, r"(?m)^\s*(magic|Saintess)\s")
 
+    def test_unused_and_conflicting_glossary_lines_are_listed(self):
+        script = str(SKILLS / "translate-epub" / "dem_thuat_ngu.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            te.make_sample(os.path.join(tmp, "goc.epub"), "en")
+            Path(tmp, "glossary.txt").write_text(
+                "night\tđêm\nnight\tban đêm\nDragonn\tRồng\nwind\tgió|phong\tforbidden\n", encoding="utf-8")
+            out = subprocess.run([sys.executable, script, tmp], capture_output=True, text=True, check=True).stdout
+        self.assertIn("night: đêm / ban đêm", out)
+        self.assertIn("Dragonn", out)
+        self.assertNotIn("wind", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""Liệt kê từ lặp nhiều trong bản gốc mà glossary chưa có mục riêng.
+"""Soi glossary với bản gốc: mục mâu thuẫn, mục không có trong sách, từ lặp nhiều còn thiếu.
 
     python dem_thuat_ngu.py books/<ten>
 
@@ -34,6 +34,17 @@ def main() -> int:
     glossary = folder / "glossary.txt"
     entries = te.parse_glossary(glossary.read_text(encoding="utf-8")) if glossary.is_file() else []
     terms = sorted({t for e in entries for t in e["terms"]}, key=len, reverse=True)
+    targets = collections.defaultdict(dict)
+    for entry in entries:
+        for term in entry["terms"] if entry["policy"] != "forbidden" else []:
+            targets[term.casefold()][entry["target"]] = term
+    for found in targets.values():
+        if len(found) > 1:
+            print(f"MÂU THUẪN {next(iter(found.values()))}: {' / '.join(found)}")
+    unused = [e["source"] for e in entries if not any(te._term_in_text(t, text) for t in e["terms"])]
+    if unused:
+        print(f"KHÔNG CÓ TRONG SÁCH, xem lại chính tả: {', '.join(unused)}")
+
     # What a term already covers is not counted again for the words inside it.
     bare = text
     for term in terms:

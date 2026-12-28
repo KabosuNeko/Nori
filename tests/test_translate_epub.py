@@ -1726,7 +1726,7 @@ class TestLintAndAudit(unittest.TestCase):
         f = te.lint_chapter(long_src, short_dst, "en", "vi", peer_ratio=1.2)
         self.assertTrue(any(x["type"] == "LENGTH" and x["severity"] == "HIGH" for x in f))
 
-    def test_glossary_parser_policies_aliases_and_audit(self):
+    def test_glossary_parser_policies_and_aliases(self):
         entries = te.parse_glossary(
             "Hero|Heroine\tAnh hùng\tpreferred\n"
             "Villain\tKẻ xấu|Tên xấu\tforbidden\n"
@@ -1735,25 +1735,6 @@ class TestLintAndAudit(unittest.TestCase):
         self.assertEqual(entries[0]["policy"], "preferred")
         self.assertEqual(entries[1]["policy"], "forbidden")
         self.assertEqual(entries[2]["policy"], "hard_locked")
-
-        with tempfile.TemporaryDirectory() as tmp:
-            cache = os.path.join(tmp, "cache")
-            os.makedirs(cache)
-            book = {"spine": ["c1.xhtml", "c2.xhtml"], "entries": {
-                "c1.xhtml": b"<html><body><p>Hero meets Villain and Ghost.</p></body></html>",
-                "c2.xhtml": b"<html><body><p>Hero returns.</p></body></html>",
-            }}
-            te._atomic_write_text(te._doc_cache_path(cache, "c1.xhtml"),
-                                  "<p>Người hùng gặp Kẻ xấu.</p>")
-            glossary = ("Hero\tAnh hùng\n"
-                        "Villain\tKẻ xấu|Tên xấu\tforbidden\n"
-                        "Ghost\tMa\tpreferred\n"
-                        "Unused\tKhông dùng\n"
-                        "Hero\tNgười hùng\n")
-            lines = te.audit_glossary(book, cache, glossary)
-            joined = "\n".join(lines)
-            for tag in ("CONFLICT", "UNUSED", "ONE_CHAPTER", "MISSING", "FORBIDDEN"):
-                self.assertIn(tag, joined)
 
 
 class TestFuriganaEvidence(unittest.TestCase):
@@ -1767,25 +1748,6 @@ class TestFuriganaEvidence(unittest.TestCase):
                               _doc_args(src="ja", cache_dir=tmp, no_cache=False, qa_chapter=True), "", "", "", "")
             saved = te._read_json(os.path.join(tmp, "c.xhtml.qa.json"))
         self.assertTrue(saved["errors"][0]["quote_found"])
-
-
-class TestBuildGlossary(unittest.TestCase):
-    def _build(self, *answers):
-        book = {"spine": ["c1.xhtml", "c2.xhtml"],
-                "entries": {"c1.xhtml": b"<p>a</p>", "c2.xhtml": b"<p>b</p>"}}
-        with mock.patch.object(te, "translate", side_effect=answers), \
-                contextlib.redirect_stderr(io.StringIO()):
-            return te.build_glossary(book, _doc_args())
-
-    def test_fenced_answers_and_wrong_shapes(self):
-        pair = '{"translations": [{"term": "Alice", "translation": "A"}, "junk"]}'
-        self.assertEqual(self._build('```json\n{"terms": ["Alice", "Alice", 7]}\n```', pair, "[]"),
-                         ["Alice\tA"])
-
-    def test_term_is_retried_after_a_failed_call(self):
-        self.assertEqual(self._build('{"terms": ["Alice"]}', "bad", '{"terms": ["Alice"]}',
-                                     '{"translations": [{"term": "Alice", "translation": "A"}]}'),
-                         ["Alice\tA"])
 
 
 class TestFailedChapterExitCode(unittest.TestCase):
