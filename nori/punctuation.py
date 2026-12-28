@@ -1,6 +1,6 @@
 """Chuẩn hóa dấu câu trong work/ của sách web hoặc fan dịch, in số chỗ từng loại.
 
-    python dau_cau.py books/<ten>/work
+    python -m nori punctuation books/<ten>/work
 
 Chỉ đổi kiểu ngoặc kép, dấu lửng và khoảng trắng quanh dấu câu. Không thêm dấu ngoặc
 bị thiếu: các đoạn đó được liệt kê để hỏi. Chạy lại không đổi gì thêm.
@@ -12,8 +12,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup, NavigableString
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import translate_epub as te  # noqa: E402
+from nori.markup import restore_svg_case
 
 BLOCKS = ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "dt", "dd", "blockquote", "figcaption", "div")
 # Smileys and addresses keep their own spacing.
@@ -173,12 +172,13 @@ def fix_page(markup: str) -> tuple:
     for block in soup.find_all(BLOCKS):
         if not block.find(BLOCKS) and not fix_block(block, counts):
             unpaired.append(block.get_text())
-    return (te.restore_svg_case(str(soup), markup) if str(soup) != before else markup), counts, unpaired
+    return (restore_svg_case(str(soup), markup) if str(soup) != before else markup), counts, unpaired
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     counts, unpaired = collections.Counter(), []
-    pages = sorted(p for p in Path(sys.argv[1]).rglob("*") if p.suffix.lower() in (".xhtml", ".html", ".htm"))
+    pages = sorted(p for p in Path(argv[0]).rglob("*") if p.suffix.lower() in (".xhtml", ".html", ".htm"))
     for path in pages:
         old = path.read_text(encoding="utf-8")
         new, page_counts, page_unpaired = fix_page(old)
@@ -192,7 +192,3 @@ def main() -> int:
     for line in unpaired:
         print(f"  - {line}")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

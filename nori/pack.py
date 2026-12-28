@@ -1,11 +1,11 @@
 """Đóng gói work/ thành sau.epub rồi chạy trọn vòng kiểm tra trên chính file đó.
 
-    python kiem_tra.py books/<ten> [--da-chuan-dau-cau] [trang ...]
+    python -m nori pack books/<ten> [--punctuation-fixed] [trang ...]
 
 trang là đường dẫn trong work/, ví dụ OEBPS/ch003.xhtml. Thêm @N để bỏ qua N phần
 tử đầu của body và chụp đoạn giữa hoặc cuối chương: OEBPS/ch003.xhtml@40.
---da-chuan-dau-cau: sách đã qua dau_cau.py, so chữ bỏ qua kiểu dấu câu, rồi so
-chính xác với bản gốc sau khi chỉ chạy dau_cau.py.
+--punctuation-fixed: sách đã qua punctuation, so chữ bỏ qua kiểu dấu câu, rồi so
+chính xác với bản gốc sau khi chỉ chạy punctuation.
 """
 import os
 import shutil
@@ -17,12 +17,13 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
-import translate_epub as te  # noqa: E402
-from dau_cau import fix_page  # noqa: E402
-from repair import _markup  # noqa: E402
+from nori.compare import _markup
+from nori.epub import read_epub
+from nori.files import refuse_overwrite
+from nori.markup import _is_scene_break_block
+from nori.punctuation import fix_page
 
+ROOT = Path(__file__).resolve().parents[1]
 SCREEN = "536,724"  # half of the Poke 6 screen, same ratio
 
 
@@ -54,12 +55,12 @@ def shoot(book: Path, page: str, out: Path) -> bool:
 
 
 def compare(before: Path, after: Path, *options) -> str:
-    run = subprocess.run([sys.executable, str(ROOT / "repair.py"), "--compare", str(before), str(after), *options])
+    run = subprocess.run([sys.executable, "-m", "nori", "compare", str(before), str(after), *options], cwd=ROOT)
     return "ĐẠT" if run.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
 
 
 def normalized_source(before: Path, out: Path) -> None:
-    """The source book after dau_cau.py alone: the only punctuation changes allowed."""
+    """The source book after punctuation alone: the only punctuation changes allowed."""
     with zipfile.ZipFile(before) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name in source.namelist():
             data = source.read(name)
@@ -70,7 +71,7 @@ def normalized_source(before: Path, out: Path) -> None:
 
 def layout_problems(path: Path) -> list:
     """Layout rules a script can count; the rest needs eyes."""
-    book = te.read_epub(str(path))
+    book = read_epub(str(path))
     pages = {n: BeautifulSoup(book["entries"][n], "html.parser") for n in book["entries"]
              if n.lower().endswith((".xhtml", ".html", ".htm"))}
     toc = " ".join(" ".join(nav.get_text().split()) for soup in pages.values() for nav in soup.find_all("nav"))
@@ -80,7 +81,7 @@ def layout_problems(path: Path) -> list:
         if soup is None or soup.find("nav"):
             continue
         paragraphs = soup.find_all("p")
-        breaks = sum(te._is_scene_break_block(p) and "br" not in p.get("class", []) for p in paragraphs)
+        breaks = sum(_is_scene_break_block(p) and "br" not in p.get("class", []) for p in paragraphs)
         empty = sum(not p.get_text(strip=True) and not p.find(["img", "svg", "hr"]) for p in paragraphs)
         if breaks:
             problems.append(f"{name}: ngắt cảnh chưa có class br: {breaks}")
@@ -102,13 +103,14 @@ def touches_right_edge(shot: Path) -> bool:
     return float(crop.stdout) < 0.5
 
 
-def main() -> int:
-    folder, pages = Path(sys.argv[1]).resolve(), sys.argv[2:]
-    punctuation = "--da-chuan-dau-cau" in pages
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    folder, pages = Path(argv[0]).resolve(), argv[1:]
+    punctuation = "--punctuation-fixed" in pages
     pages = [p for p in pages if not p.startswith("--")]
     before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
     try:
-        te.refuse_overwrite(str(after), str(before))
+        refuse_overwrite(str(after), str(before))
     except ValueError as e:
         sys.exit(f"LỖI: {e}")
     pack(folder / "work", after)
@@ -167,7 +169,3 @@ def main() -> int:
         warning = " (CÓ THỂ TRÀN LỀ PHẢI)" if touches_right_edge(path) else ""
         print(f"  phải tự mở xem: {os.path.relpath(path, ROOT)}{warning}")
     return 0 if all(v.startswith("ĐẠT") for v in status.values()) else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())

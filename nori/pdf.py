@@ -1,15 +1,14 @@
-#!/usr/bin/env python3
 """Chuyển đổi PDF thành EPUB (hỗ trợ 1 file hoặc cả thư mục).
 
 Cách dùng:
-    python pdf2epub.py sach.pdf                    # tạo sach.epub
-    python pdf2epub.py sach.pdf -o sach.epub       # chỉ định file đầu ra
-    python pdf2epub.py thu_muc/ -o truyen.epub     # gộp tất cả PDF trong thư mục,
+    python -m nori pdf sach.pdf                    # tạo sach.epub
+    python -m nori pdf sach.pdf -o sach.epub       # chỉ định file đầu ra
+    python -m nori pdf thu_muc/ -o truyen.epub     # gộp tất cả PDF trong thư mục,
                                                    # mỗi file là một chương
-    python pdf2epub.py thu_muc/ --each             # mỗi PDF thành 1 EPUB riêng,
+    python -m nori pdf thu_muc/ --each             # mỗi PDF thành 1 EPUB riêng,
                                                    # tên: "{series} {số} - {tên chương}"
-    python pdf2epub.py thu_muc/ --each --series "Tên Bộ Truyện WN"
-    python pdf2epub.py thu_muc/ -o truyen.epub --sort-date  # sắp theo ngày sửa
+    python -m nori pdf thu_muc/ --each --series "Tên Bộ Truyện WN"
+    python -m nori pdf thu_muc/ -o truyen.epub --sort-date  # sắp theo ngày sửa
 
 Tên tiếng Việt được lấy từ metadata trong PDF gốc (có dấu đầy đủ) và
 chuẩn hóa NFC để tên file hiển thị đúng trên máy.
@@ -528,7 +527,7 @@ def convert_each(directory: str, series: str, sort_date: bool, cover: bool) -> N
         print(f"  → {base}.epub")
 
 
-def main() -> None:
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(
         description="Chuyển đổi PDF thành EPUB (1 file hoặc gộp cả thư mục)."
     )
@@ -554,7 +553,7 @@ def main() -> None:
         action="store_true",
         help="Không lấy ảnh bìa từ trang đầu của PDF",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if not os.path.exists(args.input):
         sys.exit(f"LỖI: Không tìm thấy '{args.input}'.")
@@ -576,7 +575,3 @@ def main() -> None:
             sys.exit(f"LỖI: '{args.input}' không phải file PDF.")
         out = args.out or os.path.splitext(args.input)[0] + ".epub"
         convert_single(args.input, out, not args.no_cover)
-
-
-if __name__ == "__main__":
-    main()

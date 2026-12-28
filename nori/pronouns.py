@@ -1,6 +1,6 @@
 """Đổi đại từ trong lời thoại của một file cache, chặn mọi thay đổi khác.
 
-    python sua_xung_ho.py <cache.html> <sua.tsv>
+    python -m nori pronouns <cache.html> <sua.tsv>
 
 sua.tsv: mỗi dòng `cụm cũ<TAB>cụm mới`, chép đúng từ file .html (kể cả thẻ), cụm cũ chỉ
 xuất hiện một lần. Chữ ngoài “...”, thẻ, hoặc từ không phải đại từ mà bị đổi thì báo lỗi
@@ -11,9 +11,8 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import repair  # noqa: E402
-import translate_epub as te  # noqa: E402
+from nori.compare import _BREAK, _Flow, outline
+from nori.files import _atomic_write_text
 
 # Words of pronouns and address terms; "Chủ nhân", "điện hạ", "chúng ta" count word by word.
 PRONOUNS = set("""tôi tao tớ mình ta mày mi ngươi cậu bạn anh chị em cô chú bác ông bà cháu con cha mẹ bố ba má
@@ -24,15 +23,15 @@ QUOTED = re.compile(r"“[^”]*(?:”|$)")
 
 
 def _blocks(html: str) -> list:
-    flow = repair._Flow()
+    flow = _Flow()
     flow.feed(html)
     flow.close()
-    return "".join(flow.text).split(repair._BREAK)
+    return "".join(flow.text).split(_BREAK)
 
 
 def problem(before: str, after: str) -> str:
     """Why `after` is more than a pronoun change inside quotes; '' when it is not."""
-    tags = [[(tag, attrs) for _, tag, attrs in repair.outline(h.encode("utf-8"))[1]] for h in (before, after)]
+    tags = [[(tag, attrs) for _, tag, attrs in outline(h.encode("utf-8"))[1]] for h in (before, after)]
     if tags[0] != tags[1]:
         return "thẻ bị đổi"
     old_blocks, new_blocks = _blocks(before), _blocks(after)
@@ -49,8 +48,9 @@ def problem(before: str, after: str) -> str:
     return ""
 
 
-def main() -> int:
-    cache, fixes = Path(sys.argv[1]), Path(sys.argv[2])
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    cache, fixes = Path(argv[0]), Path(argv[1])
     original = html = cache.read_text(encoding="utf-8")
     errors, count = [], 0
     for number, line in enumerate(fixes.read_text(encoding="utf-8").splitlines(), 1):
@@ -72,10 +72,6 @@ def main() -> int:
         print("KHÔNG SỬA GÌ, file giữ y nguyên:\n  " + "\n  ".join(errors))
         return 1
     if html != original:
-        te._atomic_write_text(str(cache), html)
+        _atomic_write_text(str(cache), html)
     print(f"Đã sửa {count} chỗ. Chữ ngoài ngoặc kép và thẻ y nguyên.")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

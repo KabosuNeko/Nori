@@ -8,7 +8,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-import repair
+from nori import compare, epub, repair
 
 PNG = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 600, 900) + b"\x08\x02\0\0\0"
 CONTAINER = ('<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
@@ -55,7 +55,7 @@ class RepairCase(unittest.TestCase):
         return code, buf.getvalue()
 
     def apply(self):
-        code, text = self.run_cli("--apply", "--out", self.out)
+        code, text = self.run_cli("--out", self.out)
         self.assertEqual(code, 0, text)
         self.assertEqual(repair.inspect_epub(self.out).fixes, {})
         return text
@@ -94,22 +94,15 @@ class TestCommandLine(RepairCase):
         other = os.path.join(self.dir, "co-san.epub")
         open(other, "wb").write(b"giu nguyen")
         for out in (self.src, link, dangling, other):
-            code, _text = self.run_cli("--apply", "--out", out)
+            code, _text = self.run_cli("--out", out)
             self.assertEqual(code, 1, out)
         self.assertEqual(open(self.src, "rb").read(), before)
         self.assertEqual(open(other, "rb").read(), b"giu nguyen")
 
-    def test_apply_and_out_go_together(self):
-        make_epub(self.src, {"a.xhtml": page("<p>x</p>")})
-        for argv in (["--apply"], ["--out", self.out]):
-            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                repair.main([self.src, *argv])
-        self.assert_no_output()
-
     def test_clean_book_has_no_fix_and_writes_nothing(self):
         make_epub(self.src, {"a.xhtml": page("<h1>A</h1><p>Một câu.</p>")})
         self.assertEqual(repair.inspect_epub(self.src).fixes, {})
-        code, text = self.run_cli("--apply", "--out", self.out)
+        code, text = self.run_cli("--out", self.out)
         self.assertEqual(code, 0)
         self.assertIn("không ghi file", text)
         self.assert_no_output()
@@ -123,13 +116,13 @@ class TestCommandLine(RepairCase):
 class TestSafety(RepairCase):
     def broken_apply(self, old, new):
         """Apply with a fault injected into the written package."""
-        real = repair.te.write_epub
+        real = epub.write_epub
 
         def faulty(book, out, changed):
             entries = {n: d.replace(old, new) for n, d in book["entries"].items()}
             real({**book, "entries": entries}, out, changed)
-        with mock.patch.object(repair.te, "write_epub", faulty):
-            code, text = self.run_cli("--apply", "--out", self.out)
+        with mock.patch.object(repair, "write_epub", faulty):
+            code, text = self.run_cli("--out", self.out)
         self.assertEqual(code, 1, text)
         self.assert_no_output()
         return text
@@ -154,15 +147,15 @@ class TestSafety(RepairCase):
                 self.assertIn("cấu trúc", self.broken_apply(old, new))
 
     def test_style_attribute_is_not_structure(self):
-        a, b = repair.outline(b'<body><p style="color:red">x</p></body>'), repair.outline(b"<body><p>x</p></body>")
+        a, b = compare.outline(b'<body><p style="color:red">x</p></body>'), compare.outline(b"<body><p>x</p></body>")
         self.assertEqual(a, b)
 
     def test_missing_head_end_does_not_hide_the_body(self):
-        self.assertEqual(repair.outline(b"<html><head><title>t</title><body><p>x</p></body>")[0], "x")
+        self.assertEqual(compare.outline(b"<html><head><title>t</title><body><p>x</p></body>")[0], "x")
 
     def test_book_without_text_is_refused(self):
         make_epub(self.src, {"a.xhtml": page('<img src="i.png" alt=""/>', title="")})
-        code, text = self.run_cli("--apply", "--out", self.out)
+        code, text = self.run_cli("--out", self.out)
         self.assertEqual(code, 1)
         self.assertIn("không đọc được chữ", text)
         self.assert_no_output()
@@ -170,7 +163,7 @@ class TestSafety(RepairCase):
     def test_spine_order_not_zip_order(self):
         docs = {"b.xhtml": page("<p>hai</p>"), "a.htm": page("<p>một</p>")}
         make_epub(self.src, docs, spine=["a.htm", "b.xhtml"])
-        book = repair.te.read_epub(self.src)
+        book = epub.read_epub(self.src)
         self.assertEqual([t.strip() for t in repair.spine_text(book)], ["một", "hai"])
         swapped = {**book, "spine": book["spine"][::-1]}
         with self.assertRaisesRegex(ValueError, "spine"):
@@ -184,7 +177,7 @@ class TestSafety(RepairCase):
         make_epub(self.src, {"a.xhtml": page("<p>x</p>", title="")})
         with zipfile.ZipFile(self.src, "a") as z, self.assertWarns(UserWarning):
             z.writestr("OEBPS/a.xhtml", page("<p>khác</p>"))
-        code, _text = self.run_cli("--apply", "--out", self.out)
+        code, _text = self.run_cli("--out", self.out)
         self.assertEqual(code, 1)
         self.assert_no_output()
 
@@ -197,7 +190,7 @@ class TestSafety(RepairCase):
             result.fixes["mãi không xong"] = ["x"]
             return result
         with mock.patch.object(repair, "inspect_epub", never_done):
-            code, text = self.run_cli("--apply", "--out", self.out)
+            code, text = self.run_cli("--out", self.out)
         self.assertEqual(code, 1)
         self.assertIn("lần hai", text)
         self.assert_no_output()
@@ -236,12 +229,12 @@ class TestPackaging(RepairCase):
         os.unlink(self.out)
         make_epub(self.src, {"a.xhtml": page("<p>x</p>")},
                   extra={"Images/i.png": PNG, "OEBPS/../Images/i.png": PNG + b"\0"})
-        self.assertEqual(self.run_cli("--apply", "--out", self.out)[0], 1)
+        self.assertEqual(self.run_cli("--out", self.out)[0], 1)
         self.assert_no_output()
 
     def test_path_escaping_the_archive_is_refused(self):
         make_epub(self.src, {"a.xhtml": page("<p>x</p>", title="")}, extra={"../i.png": PNG})
-        self.assertEqual(self.run_cli("--apply", "--out", self.out)[0], 1)
+        self.assertEqual(self.run_cli("--out", self.out)[0], 1)
         self.assert_no_output()
 
     def test_empty_title_uses_heading_then_book_title(self):
@@ -339,19 +332,19 @@ class TestReport(RepairCase):
 
 
 class TestCompare(RepairCase):
-    def compare(self, before, after, before_kw=None, after_kw=None):
+    def diff(self, before, after, before_kw=None, after_kw=None):
         make_epub(self.src, before, **(before_kw or {}))
         make_epub(self.out, after, **(after_kw or {}))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = repair.main(["--compare", self.src, self.out])
+            code = compare.main([self.src, self.out])
         return code, buf.getvalue()
 
     def test_layout_changes_still_match(self):
         before = {"a.html": page('<div class="x">Chương 1</div><p>Một câu.“Hai” <i>ba</i></p><p>bốn</p>')}
         after = {"c1.xhtml": page("<h1>Chương 1</h1>\n<p>Một câu.</p>\n<p>“Hai” <em>ba</em></p>"),
                  "c2.xhtml": page("<p>bốn</p>")}
-        code, text = self.compare(before, after)
+        code, text = self.diff(before, after)
         self.assertEqual(code, 0, text)
         self.assertIn("KHỚP", text)
 
@@ -360,7 +353,7 @@ class TestCompare(RepairCase):
         for changed, shown in (("Câu đầu. Tôi về nhà. Câu cuối.", "Tôi về nhà."), ("Câu đầu. Câu cuối.", "Tôi đi học."),
                                ("Câu đầu. Tôi đi học. Thêm. Câu cuối.", "Thêm.")):
             with self.subTest(changed):
-                code, text = self.compare(before, {"b.xhtml": page(f"<p>{changed}</p>")})
+                code, text = self.diff(before, {"b.xhtml": page(f"<p>{changed}</p>")})
                 self.assertEqual(code, 1)
                 self.assertIn("LỆCH", text)
                 self.assertIn(shown, text)
@@ -368,19 +361,19 @@ class TestCompare(RepairCase):
 
     def test_difference_late_in_a_long_sentence_is_visible(self):
         long = "từ " * 200
-        code, text = self.compare({"a.xhtml": page(f"<p>{long}cũ xong.</p>")},
+        code, text = self.diff({"a.xhtml": page(f"<p>{long}cũ xong.</p>")},
                                   {"a.xhtml": page(f"<p>{long}mới xong.</p>")})
         self.assertEqual(code, 1)
         self.assertIn("cũ xong.", text)
         self.assertIn("mới xong.", text)
-        code, text = self.compare({"a.xhtml": page("<p>Web rác Chương một. Hết.</p>")},
+        code, text = self.diff({"a.xhtml": page("<p>Web rác Chương một. Hết.</p>")},
                                   {"a.xhtml": page("<p>Chương một. Hết.</p>")})
         self.assertIn("chữ bị mất: 1", text)
 
     def test_glued_or_split_words_do_not_match(self):
         for a, b in (("một hai", "mộthai"), ("một", "m ột"), ("một</p><p>hai", "mộthai")):
             with self.subTest(b):
-                code, text = self.compare({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
+                code, text = self.diff({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
                 self.assertEqual(code, 1)
                 self.assertIn("khoảng trắng", text)
 
@@ -388,14 +381,14 @@ class TestCompare(RepairCase):
         for a, b, expected in (("một\xa0 hai", "một hai", 1), ("một hai", "một\xa0hai", 1), ("một\xa0hai", "một&nbsp; hai", 0),
                                ("một</p><p>\xa0</p><p>hai", "một</p><p>hai", 0)):
             with self.subTest(b=b, a=a):
-                code, text = self.compare({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
+                code, text = self.diff({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
                 self.assertEqual(code, expected, text)
 
     def test_ignore_punctuation_hides_style_but_not_words(self):
         before = 'Anh nói:"Ừ ... đi , nhé\xa0 em." Rồi thôi.'
         make_epub(self.src, {"a.xhtml": page("<p>đó. ... Đó</p>")})
         make_epub(self.out, {"a.xhtml": page("<p>đó. … Đó</p>")})
-        self.assertEqual(repair.compare_epubs(self.src, self.out, True), {})
+        self.assertEqual(compare.compare_epubs(self.src, self.out, True), {})
         make_epub(self.src, {"a.xhtml": page(f"<p>{before}</p>")})
         for after, expected in (("Anh nói: “Ừ… đi, nhé em.” Rồi thôi.", 0), ("Anh nói: “Ừ… đi, nhé.” Rồi thôi.", 1),
                                 ("Anh nói: “Ừ… đi, nhéem.” Rồi thôi.", 1), ("Anh nói: “Ừ… đi nhé em.” Rồi thôi.", 1)):
@@ -403,21 +396,21 @@ class TestCompare(RepairCase):
                 make_epub(self.out, {"a.xhtml": page(f"<p>{after}</p>")})
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
-                    code = repair.main(["--compare", self.src, self.out, "--ignore-punctuation"])
+                    code = compare.main([self.src, self.out, "--ignore-punctuation"])
                 self.assertEqual(code, expected, buf.getvalue())
 
     def test_reordered_spine_does_not_match(self):
         docs = {"a.xhtml": page("<p>Một.</p>"), "b.xhtml": page("<p>Hai.</p>")}
-        self.assertEqual(self.compare(docs, docs, after_kw={"spine": ["b.xhtml", "a.xhtml"]})[0], 1)
+        self.assertEqual(self.diff(docs, docs, after_kw={"spine": ["b.xhtml", "a.xhtml"]})[0], 1)
 
     def test_nav_list_is_not_prose(self):
         nav = {"nav.xhtml": page("<nav><ol><li>Một</li></ol></nav>")}
         docs = {"a.xhtml": page("<p>Một.</p>")}
-        self.assertEqual(self.compare(docs, {**nav, **docs})[0], 0)
+        self.assertEqual(self.diff(docs, {**nav, **docs})[0], 0)
 
     def test_no_text_is_an_error_not_a_match(self):
         docs = {"a.html": page("")}
-        code, text = self.compare(docs, docs)
+        code, text = self.diff(docs, docs)
         self.assertEqual(code, 1)
         self.assertIn("không đọc được chữ", text)
 
@@ -431,14 +424,8 @@ class TestCompare(RepairCase):
                  (docs("i.png"), {"OEBPS/i.png": PNG, "OEBPS/moi.png": PNG + b"1"}, 1))
         for after, extra, expected in cases:
             with self.subTest(extra):
-                code, text = self.compare(docs("i.png"), after, old, {"extra": extra})
+                code, text = self.diff(docs("i.png"), after, old, {"extra": extra})
                 self.assertEqual(code, expected, text)
-
-    def test_compare_excludes_the_other_modes(self):
-        for argv in ([], ["--compare", "a", "b", "c.epub"], ["--compare", "a", "b", "--apply", "--out", "c"]):
-            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                repair.main(argv)
-
 
 if __name__ == "__main__":
     unittest.main()

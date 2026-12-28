@@ -1,6 +1,6 @@
 """Soi glossary với bản gốc: mục mâu thuẫn, mục không có trong sách, từ lặp nhiều còn thiếu.
 
-    python dem_thuat_ngu.py books/<ten>
+    python -m nori terms books/<ten>
 
 Chỉ là gợi ý để người hoặc agent chọn: có cả từ thường không cần đưa vào glossary.
 """
@@ -11,8 +11,8 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import translate_epub as te  # noqa: E402
+from nori.epub import read_epub
+from nori.support import _term_in_text, parse_glossary
 
 MIN_COUNT = 5
 SHOWN = 30
@@ -27,12 +27,13 @@ STOP = set("""the and for are but not you all any can had her was one our out ha
 CJK_TERM = re.compile(r"[\u30a1-\u30fa\u30fc]{3,}|[\u4e00-\u9fff]{2,6}")
 
 
-def main() -> int:
-    folder = Path(sys.argv[1])
-    book = te.read_epub(str(folder / "goc.epub"))
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    folder = Path(argv[0])
+    book = read_epub(str(folder / "goc.epub"))
     text = "\n".join(BeautifulSoup(book["entries"].get(n, b""), "html.parser").get_text(" ") for n in book["spine"])
     glossary = folder / "glossary.txt"
-    entries = te.parse_glossary(glossary.read_text(encoding="utf-8")) if glossary.is_file() else []
+    entries = parse_glossary(glossary.read_text(encoding="utf-8")) if glossary.is_file() else []
     terms = sorted({t for e in entries for t in e["terms"]}, key=len, reverse=True)
     targets = collections.defaultdict(dict)
     for entry in entries:
@@ -41,7 +42,7 @@ def main() -> int:
     for found in targets.values():
         if len(found) > 1:
             print(f"MÂU THUẪN {next(iter(found.values()))}: {' / '.join(found)}")
-    unused = [e["source"] for e in entries if not any(te._term_in_text(t, text) for t in e["terms"])]
+    unused = [e["source"] for e in entries if not any(_term_in_text(t, text) for t in e["terms"])]
     if unused:
         print(f"KHÔNG CÓ TRONG SÁCH, xem lại chính tả: {', '.join(unused)}")
 
@@ -76,7 +77,3 @@ def main() -> int:
     for term, (count, why) in sorted(found.items(), key=lambda x: (not x[1][1].startswith("từ gốc"), -x[1][0]))[:SHOWN]:
         print(f"  {term}  {count}  {why}")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

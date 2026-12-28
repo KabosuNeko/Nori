@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import translate_epub as te
+from nori import cache, check, markup, model, support, translate
 
 # Written for this file, so there is no copyright or series attached.
 SAMPLES = [
@@ -39,7 +39,7 @@ SAMPLES = [
      "灰烬公会\tHội Tro Tàn\n米拉\tMira\n托伦\tToren"),
 ]
 # Literal [[ ]] from the book travel as private-use characters; losing one is a lost token too.
-TOKEN_RE = re.compile(r"\[\[[^\[\]]*\]\]|" + te._LIT_OPEN + "|" + te._LIT_CLOSE)
+TOKEN_RE = re.compile(r"\[\[[^\[\]]*\]\]|" + markup._LIT_OPEN + "|" + markup._LIT_CLOSE)
 
 
 def score(sources: list, items: list | None, entries: list, src: str) -> dict:
@@ -47,60 +47,60 @@ def score(sources: list, items: list | None, entries: list, src: str) -> dict:
     result = {"json": [int(items is not None), 1], "tokens": [0, 0],
               "glossary": [0, 0], "script": [0, 0]}
 
-    def add(check, ok):
-        result[check][0] += bool(ok)
-        result[check][1] += 1
+    def add(kind, ok):
+        result[kind][0] += bool(ok)
+        result[kind][1] += 1
 
     for source, out in zip(sources, items or [None] * len(sources)):
         answered = out is not None
         add("tokens", answered and collections.Counter(TOKEN_RE.findall(source))
             == collections.Counter(TOKEN_RE.findall(out)))
-        add("script", answered and not te._residual_script_labels(out, src, "vi"))
-        for entry in te.glossary_for_chunk(entries, source):
+        add("script", answered and not check._residual_script_labels(out, src, "vi"))
+        for entry in support.glossary_for_chunk(entries, source):
             if entry["policy"] == "forbidden":
-                ok = answered and not any(te._term_in_text(t, out) for t in entry["target"].split("|"))
+                ok = answered and not any(support._term_in_text(t, out) for t in entry["target"].split("|"))
             else:
-                ok = answered and te._term_in_text(entry["target"], out)
+                ok = answered and support._term_in_text(entry["target"], out)
             add("glossary", ok)
     return result
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--provider", default=te.DEFAULT_PROVIDER,
-                   choices=te.PROVIDERS)
+    p.add_argument("--provider", default=model.DEFAULT_PROVIDER,
+                   choices=model.PROVIDERS)
     p.add_argument("--model", help="default: the provider's default model")
     p.add_argument("--runs", type=int, default=1, help="answers vary; 3 or more to compare models")
     p.add_argument("--no-or-lock", action="store_true", help="let OpenRouter pick any host")
     args = p.parse_args()
     if args.runs < 1:
         p.error("--runs must be at least 1")
-    model = args.model or {"openrouter": te.DEFAULT_OPENROUTER_MODEL,
-                           "deepseek": te.DEFAULT_DEEPSEEK_MODEL}[args.provider]
-    te.OPENROUTER_LOCK["enabled"] = not args.no_or_lock
+    model_name = args.model or {"openrouter": model.DEFAULT_OPENROUTER_MODEL,
+                           "deepseek": model.DEFAULT_DEEPSEEK_MODEL}[args.provider]
+    model.OPENROUTER_LOCK["enabled"] = not args.no_or_lock
 
     totals = collections.defaultdict(lambda: [0, 0])
     for run in range(1, args.runs + 1):
         for src, blocks, glossary in SAMPLES:
-            entries = te.parse_glossary(glossary)
-            sources = [te._protect_source_markers(te.protect_inline(b, table := {})[0], table)
+            entries = support.parse_glossary(glossary)
+            sources = [markup._protect_source_markers(markup.protect_inline(b, table := {})[0], table)
                        for b in blocks]
-            context = te._build_chunk_context("", entries, " ".join(blocks), "")
-            answer = te.translate(model, te.system_prompt(src, "vi", "", "", json_mode=True),
-                                  te.chunk_user_payload(sources, context),
+            context = translate._build_chunk_context("", entries, " ".join(blocks), "")
+            answer = model.translate(model_name, translate.system_prompt(src, "vi", "", "", json_mode=True),
+                                  translate.chunk_user_payload(sources, context),
                                   temperature=0.38, max_tokens=12000, timeout=600,
                                   json_mode=True, provider=args.provider)
-            items = te.parse_chunk_answer(answer, sources)
+            items = translate.parse_chunk_answer(answer, sources)
             print(f"\n[{src} run {run}]")
-            print("\n".join(items).replace(te._LIT_OPEN, "[[").replace(te._LIT_CLOSE, "]]") if items else f"UNUSABLE ANSWER: {answer[:300]!r}")
-            for check, (passed, total) in score(sources, items, entries, src).items():
-                totals[check][0] += passed
-                totals[check][1] += total
+            print("\n".join(items).replace(markup._LIT_OPEN, "[[").replace(markup._LIT_CLOSE, "]]") if items else f"UNUSABLE ANSWER: {answer[:300]!r}")
+            for kind, (passed, total) in score(sources, items, entries, src).items():
+                totals[kind][0] += passed
+                totals[kind][1] += total
 
-    print(f"\n{args.provider} / {model}, prompt v{te.PROMPT_VERSION}, {args.runs} run(s)")
-    for check, (passed, total) in totals.items():
-        print(f"  {check:<9} {passed}/{total}  {passed / total:.0%}")
-    print(te.usage_summary())
+    print(f"\n{args.provider} / {model_name}, prompt v{cache.PROMPT_VERSION}, {args.runs} run(s)")
+    for kind, (passed, total) in totals.items():
+        print(f"  {kind:<9} {passed}/{total}  {passed / total:.0%}")
+    print(model.usage_summary())
 
 
 if __name__ == "__main__":

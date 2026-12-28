@@ -7,13 +7,16 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 import urllib.error
 import zipfile
 from unittest import mock
 
-import translate_epub as te
+from bs4 import BeautifulSoup
+
+from nori import cache, check, epub, files, markup, model, review, run, translate
 from sample import make_sample
 
 
@@ -35,8 +38,8 @@ def page(body, head="<title>t</title>", declaration="<?xml version='1.0' encodin
 
 
 def fake_model(sent=None, qa='{"errors": []}'):
-    """Stands in for te.translate: tags every block, answers QA with `qa`."""
-    def answer(*args, **kwargs):
+    """Stands in for model.translate: tags every block, answers QA with `qa`."""
+    def respond(*args, **kwargs):
         user = kwargs.get("user", args[2] if len(args) > 2 else "")
         if user.startswith("SOURCE:"):
             if sent is not None:
@@ -46,18 +49,18 @@ def fake_model(sent=None, qa='{"errors": []}'):
         if sent is not None:
             sent.extend(blocks)
         return json.dumps({"t": ["[VI] " + b for b in blocks]})
-    return answer
+    return respond
 
 
-def run_main(*argv, model=None):
+def run_main(*argv, answer=None):
     """(exit code, stdout, stderr) of one command line."""
     out, err = io.StringIO(), io.StringIO()
     code = 0
-    with mock.patch.object(te, "translate", side_effect=model or fake_model()), \
-            mock.patch.object(te.time, "sleep"), mock.patch("sys.argv", ["nori", *map(str, argv)]), \
+    with mock.patch.object(model, "translate", side_effect=answer or fake_model()), \
+            mock.patch.object(time, "sleep"), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
-            te.main()
+            run.main(list(map(str, argv)))
         except SystemExit as e:
             code = e.code or 0
     return code, out.getvalue(), err.getvalue()
@@ -80,11 +83,11 @@ class InTempDir(unittest.TestCase):
 
 
 class TestDeclaredEncoding(InTempDir):
-    def translate(self, data, model=None):
+    def translate(self, data, answer=None):
         folder = tempfile.mkdtemp(dir=self.dir)
         book, out = os.path.join(folder, "a.epub"), os.path.join(folder, "v.epub")
         make_book(book, {"chap1": data})
-        result = run_main(book, "--out", out, model=model)
+        result = run_main(book, "--out", out, answer=answer)
         text = ""
         if os.path.exists(out):
             with zipfile.ZipFile(out) as z:
@@ -128,16 +131,16 @@ class TestDeclaredEncoding(InTempDir):
     def test_utf8_pages_keep_their_bytes(self):
         data = page("<p>é</p>").encode()
         book = {"entries": {"a.xhtml": data}, "spine": ["a.xhtml"]}
-        te.normalize_encoding(book)
+        epub.normalize_encoding(book)
         self.assertIs(book["entries"]["a.xhtml"], data)
 
 
 class TestMarkupSurvives(InTempDir):
     def translate(self, body):
         book = {"entries": {"a.xhtml": page(body).encode()}, "spine": ["a.xhtml"]}
-        with mock.patch.object(te, "translate", side_effect=fake_model()):
-            out = te.translate_document(book, "a.xhtml", NO_CACHE, "", "", "")
-        return te.restore_svg_case(out, book["entries"]["a.xhtml"].decode())
+        with mock.patch.object(model, "translate", side_effect=fake_model()):
+            out = translate.translate_document(book, "a.xhtml", NO_CACHE, "", "", "")
+        return markup.restore_svg_case(out, book["entries"]["a.xhtml"].decode())
 
     def test_link_targets_and_note_links_survive(self):
         out = self.translate('<p>One<sup id="n1">1</sup> <span id="m">two</span> '
@@ -168,11 +171,11 @@ class TestMarkupSurvives(InTempDir):
         self.assertIn("viewbox World", out)
 
     def test_blocks_are_sent_in_reading_order(self):
-        soup = te.BeautifulSoup("<body><div>1</div><p>2</p><div>3</div></body>", "html.parser")
-        self.assertEqual([b.get_text() for b in te.iter_blocks(soup)], ["1", "2", "3"])
+        soup = BeautifulSoup("<body><div>1</div><p>2</p><div>3</div></body>", "html.parser")
+        self.assertEqual([b.get_text() for b in markup.iter_blocks(soup)], ["1", "2", "3"])
 
     def test_lint_reports_a_lost_link_target(self):
-        found = te.lint_chapter('<p>Aa <a id="x" href="#y">b</a>.</p>', '<p>Bb <a href="#y">c</a>.</p>')
+        found = check.lint_chapter('<p>Aa <a id="x" href="#y">b</a>.</p>', '<p>Bb <a href="#y">c</a>.</p>')
         self.assertEqual([(f["severity"], f["type"]) for f in found], [("HIGH", "STRUCTURE")])
 
     def test_whole_book_output_restores_svg_case_from_an_older_cache(self):
@@ -205,7 +208,7 @@ class TestInputIsNeverOverwritten(InTempDir):
             for flags in ((), ("--dry-run",)):
                 with self.subTest(out=out, flags=flags):
                     sent = []
-                    code, _out, err = run_main(self.book, "--out", out, *flags, model=fake_model(sent))
+                    code, _out, err = run_main(self.book, "--out", out, *flags, answer=fake_model(sent))
                     self.assertNotEqual(code, 0)
                     self.assertIn("ghi đè", err)
                     self.assertEqual(sent, [])
@@ -220,14 +223,13 @@ class TestInputIsNeverOverwritten(InTempDir):
         self.assertIn("ghi đè", err)
 
     def test_check_script_refuses_when_the_result_is_the_original(self):
-        script = os.path.join(os.path.dirname(te.__file__), ".agents", "skills", "format-epub", "kiem_tra.py")
         os.rename(self.book, self.path("goc.epub"))
         os.symlink("goc.epub", self.path("sau.epub"))
         with zipfile.ZipFile(self.path("goc.epub")) as z:
             z.extractall(self.path("work"))
-        run = subprocess.run([sys.executable, script, self.dir], capture_output=True, text=True)
-        self.assertNotEqual(run.returncode, 0)
-        self.assertIn("ghi đè", run.stderr)
+        done = subprocess.run([sys.executable, "-m", "nori", "pack", self.dir], capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("ghi đè", done.stderr)
         with open(self.path("goc.epub"), "rb") as f:
             self.assertEqual(f.read(), self.before)
 
@@ -236,16 +238,16 @@ class TestReviewOnlyReports(InTempDir):
     SRC = "<p>I said hello to her.</p><p>The night was long and cold.</p>"
     OLD = "<p>Tôi chào cô ấy.</p><p>Đêm dài và lạnh.</p>"
 
-    def review(self, html, qa='{"errors": []}', src=None, model=None, **over):
+    def review(self, html, qa='{"errors": []}', src=None, answer=None, **over):
         self.sent = []
         args = types.SimpleNamespace(**{**vars(NO_CACHE), "cache_dir": self.dir, "no_cache": False,
                                         "qa_chapter": True, "qa_model": None, **over})
         book = {"entries": {"c": (src or self.SRC).encode()}, "spine": ["c"]}
-        te._atomic_write_text(te._doc_cache_path(self.dir, "c"), html)
-        with mock.patch.object(te, "translate", side_effect=model or fake_model(self.sent, qa)), \
-                mock.patch.object(te.time, "sleep"):
-            result = te.review_chapter(book, "c", html, args, "", "", "", "")
-        self.cached = te._read_cache_html(te._doc_cache_path(self.dir, "c"))
+        files._atomic_write_text(cache._doc_cache_path(self.dir, "c"), html)
+        with mock.patch.object(model, "translate", side_effect=answer or fake_model(self.sent, qa)), \
+                mock.patch.object(time, "sleep"):
+            result = review.review_chapter(book, "c", html, args, "", "", "", "")
+        self.cached = cache._read_cache_html(cache._doc_cache_path(self.dir, "c"))
         return result
 
     def test_a_model_finding_never_changes_the_translation(self):
@@ -255,7 +257,7 @@ class TestReviewOnlyReports(InTempDir):
         html, note, err = self.review(self.OLD, qa)
         self.assertEqual((html, self.cached, self.sent, err), (self.OLD, self.OLD, ["QA"], None))
         self.assertIn("2 HIGH", note)
-        report = te._read_json(self.path("c.qa.json"))["errors"]
+        report = files._read_json(self.path("c.qa.json"))["errors"]
         self.assertEqual([f["quote_found"] for f in report], [True, False])
 
     def test_untranslated_blocks_are_retried_once_and_only_they_change(self):
@@ -280,10 +282,10 @@ class TestReviewOnlyReports(InTempDir):
             self.sent.append(user)
             return '{"errors": []}' if user.startswith("SOURCE:") else json.dumps({"t": json.loads(user)["b"]})
         bad = "<p>Tôi chào cô ấy.</p><p>The night was long and cold.</p>"
-        html, note, _err = self.review(bad, model=lazy)
+        html, note, _err = self.review(bad, answer=lazy)
         self.assertEqual((html, self.cached), (bad, bad))
         self.assertIn("không nhận", note)
-        self.review(bad, model=lazy)
+        self.review(bad, answer=lazy)
         self.assertEqual(self.sent, [])
 
     def test_a_later_hand_edit_is_never_translated_over(self):
@@ -294,14 +296,14 @@ class TestReviewOnlyReports(InTempDir):
         self.assertIn("lint", note)
 
     def test_glossary_and_length_guesses_are_left_to_the_agent(self):
-        with mock.patch.object(te, "lint_chapter", return_value=[
-                te._lint_finding("HIGH", kind, "") for kind in ("GLOSSARY", "LENGTH", "TRUNCATION")]):
+        with mock.patch.object(review, "lint_chapter", return_value=[
+                check._lint_finding("HIGH", kind, "") for kind in ("GLOSSARY", "LENGTH", "TRUNCATION")]):
             self.review(self.OLD)
         self.assertEqual(self.sent, ["QA"])
 
     def test_interrupted_review_is_picked_up_again(self):
         """Stopped after the report was saved: the technical retry must still happen."""
-        te._write_json(self.path("c.qa.json"), {"errors": []})
+        files._write_json(self.path("c.qa.json"), {"errors": []})
         html, _note, _err = self.review("<p>Tôi chào cô ấy.</p><p>The night was long and cold.</p>")
         self.assertIn("[VI] The night", html)
 
@@ -320,9 +322,9 @@ class TestCacheKnowsItsConfig(InTempDir):
         with open(self.path(name), "w", encoding="utf-8") as f:
             f.write(text)
 
-    def run_book(self, sent=None, book="goc.epub", model=None):
+    def run_book(self, sent=None, book="goc.epub", answer=None):
         return run_main(self.path(book), "--cache-dir", self.cache, "--out", self.path("v.epub"),
-                        model=model or fake_model(sent))
+                        answer=answer or fake_model(sent))
 
     def test_unchanged_setup_says_nothing(self):
         self.run_book()
@@ -354,7 +356,7 @@ class TestCacheKnowsItsConfig(InTempDir):
                 raise KeyboardInterrupt
             return fake_model()(*args, **kwargs)
         with self.assertRaises(KeyboardInterrupt):
-            self.run_book(model=stops)
+            self.run_book(answer=stops)
         self.write("glossary.txt", "night\tKHÁC\nletter\tKHÁC\n")
         _code, out, _err = self.run_book()
         self.assertIn("chap1", next(ln for ln in out.splitlines() if "glossary" in ln and "OEBPS/" in ln))
@@ -373,7 +375,7 @@ class TestCacheKnowsItsConfig(InTempDir):
         for name in os.listdir(self.cache):
             if name.endswith(".meta.json"):
                 os.unlink(os.path.join(self.cache, name))
-        te._write_json(os.path.join(self.cache, "meta.json"), {"fingerprint": "x", "config": {}})
+        files._write_json(os.path.join(self.cache, "meta.json"), {"fingerprint": "x", "config": {}})
         sent = []
         _code, out, _err = self.run_book(sent)
         self.assertEqual(sent, [])
@@ -383,26 +385,26 @@ class TestCacheKnowsItsConfig(InTempDir):
 
 class TestRetiredChapter(InTempDir):
     def test_every_file_of_the_chapter_moves_and_nothing_else(self):
-        cache = self.path("goc_vi_cache")
+        cache_path = self.path("goc_vi_cache")
         mine = ["a.x.html", "a.x.qa.json", "a.x.lint.json", "a.x.qa_state.json", "a.x.pre-fix.html", "a.x.meta.json"]
         others = ["a.x.html.html", "b.html", "manifest.json"]
         for name in mine + others:
-            te._atomic_write_text(os.path.join(cache, name), name)
+            files._atomic_write_text(os.path.join(cache_path, name), name)
         for round_ in ("lan-1", "lan-2"):
-            te._atomic_write_text(os.path.join(cache, "a.x.html"), round_)
-            target = te.retire_chapters(cache, ["a.x"])
+            files._atomic_write_text(os.path.join(cache_path, "a.x.html"), round_)
+            target = cache.retire_chapters(cache_path, ["a.x"])
             self.assertEqual(target, self.path("cache-cu", round_))
-            self.assertEqual(sorted(os.listdir(cache)), sorted(others))
+            self.assertEqual(sorted(os.listdir(cache_path)), sorted(others))
         self.assertEqual(sorted(os.listdir(self.path("cache-cu", "lan-1"))), sorted(mine))
-        self.assertIsNone(te.retire_chapters(cache, ["a.x"]))
+        self.assertIsNone(cache.retire_chapters(cache_path, ["a.x"]))
 
     def test_a_chapter_translated_again_is_reviewed_again(self):
         """Moving only the .html left the old report behind, so the new text was never reviewed."""
         make_book(self.path("goc.epub"))
-        cache, sent = self.path("goc_vi_cache"), []
+        cache_path, sent = self.path("goc_vi_cache"), []
         run_main(self.path("goc.epub"), "--out", self.path("v.epub"))
-        os.unlink(os.path.join(cache, "OEBPS__chap1.xhtml.html"))
-        run_main(self.path("goc.epub"), "--out", self.path("v.epub"), model=fake_model(sent))
+        os.unlink(os.path.join(cache_path, "OEBPS__chap1.xhtml.html"))
+        run_main(self.path("goc.epub"), "--out", self.path("v.epub"), answer=fake_model(sent))
         self.assertEqual(sent.count("QA"), 1)
         self.assertIn("OEBPS__chap1.xhtml.qa.json", os.listdir(self.path("cache-cu", "lan-1")))
 
@@ -411,9 +413,9 @@ class TestLintExitCode(InTempDir):
     def lint(self, *cached):
         make_book(self.path("goc.epub"))
         for name in cached:
-            te._atomic_write_text(self.path("c", f"OEBPS__{name}.xhtml.html"),
+            files._atomic_write_text(self.path("c", f"OEBPS__{name}.xhtml.html"),
                                   page("<h1>Chương</h1><p>Một câu “dài” vừa đủ để lint không kêu ca gì về độ dài.</p>"))
-        with mock.patch.object(te, "lint_chapter", return_value=[]):
+        with mock.patch.object(check, "lint_chapter", return_value=[]):
             return run_main(self.path("goc.epub"), "--lint", "--cache-dir", self.path("c"))
 
     def test_nothing_cached_is_a_failure(self):
@@ -433,7 +435,7 @@ class TestLintExitCode(InTempDir):
 class TestNoWastedCalls(InTempDir):
     def many(self):
         make_book(self.path("goc.epub"))
-        book = te.read_epub(self.path("goc.epub"))
+        book = epub.read_epub(self.path("goc.epub"))
         opf = book["entries"][book["opf_name"]].decode()
         names = [f"x{i}" for i in range(8)]
         opf = opf.replace("</manifest>", "".join(
@@ -453,8 +455,8 @@ class TestNoWastedCalls(InTempDir):
         def slow(*args, **kwargs):
             threading.Event().wait(0.05)
             return fake_model(sent)(*args, **kwargs)
-        with mock.patch.object(te, "as_completed", interrupted), self.assertRaises(KeyboardInterrupt):
-            run_main(self.path("goc.epub"), "--parallel", "2", "--no-qa", model=slow)
+        with mock.patch.object(run, "as_completed", interrupted), self.assertRaises(KeyboardInterrupt):
+            run_main(self.path("goc.epub"), "--parallel", "2", "--no-qa", answer=slow)
         self.assertLess(len(sent), 8)
 
     def test_no_credit_stops_the_whole_run_at_once(self):
@@ -464,8 +466,8 @@ class TestNoWastedCalls(InTempDir):
         def broke(request, timeout=None):
             calls.append(1)
             raise urllib.error.HTTPError("u", 402, "x", {}, io.BytesIO(b'{"error": {"message": "no credit"}}'))
-        with mock.patch.object(te.urllib.request, "urlopen", broke), mock.patch.object(te, "OPENROUTER_KEYS", ["k"]):
-            code, _out, err = run_main(self.path("goc.epub"), model=te.translate)
+        with mock.patch.object(urllib.request, "urlopen", broke), mock.patch.object(model, "OPENROUTER_KEYS", ["k"]):
+            code, _out, err = run_main(self.path("goc.epub"), answer=model.translate)
         self.assertEqual((code, len(calls)), (1, 1))
         self.assertIn("no credit", err)
 
@@ -477,9 +479,9 @@ class TestNoWastedCalls(InTempDir):
             if used[-1].endswith("a"):
                 raise urllib.error.HTTPError("u", 402, "x", {}, io.BytesIO(b"{}"))
             return contextlib.closing(io.BytesIO(b'{"choices": [{"message": {"content": "ok"}}]}'))
-        with mock.patch.object(te.urllib.request, "urlopen", answer), mock.patch.dict(te._KEY_IDX, OPENROUTER=0), \
-                mock.patch.object(te, "OPENROUTER_KEYS", ["a", "b"]), mock.patch.object(te.time, "sleep"):
-            self.assertEqual(te.translate("m", "s", "u", 0, 1, 1), "ok")
+        with mock.patch.object(urllib.request, "urlopen", answer), mock.patch.dict(model._KEY_IDX, OPENROUTER=0), \
+                mock.patch.object(model, "OPENROUTER_KEYS", ["a", "b"]), mock.patch.object(time, "sleep"):
+            self.assertEqual(model.translate("m", "s", "u", 0, 1, 1), "ok")
 
     def test_broken_package_is_reported_before_the_model_is_called(self):
         make_book(self.path("goc.epub"))
@@ -490,7 +492,7 @@ class TestNoWastedCalls(InTempDir):
                 z.writestr(name, data)
         for flags in ((), ("--dry-run",)):
             sent = []
-            code, _out, err = run_main(self.path("goc.epub"), *flags, model=fake_model(sent))
+            code, _out, err = run_main(self.path("goc.epub"), *flags, answer=fake_model(sent))
             self.assertNotEqual(code, 0)
             self.assertIn("style.css", err)
             self.assertEqual(sent, [])
@@ -499,8 +501,8 @@ class TestNoWastedCalls(InTempDir):
 class TestManifest(InTempDir):
     def test_run_records_the_book_and_no_key(self):
         make_book(self.path("goc.epub"))
-        with mock.patch.object(te, "OPENROUTER_KEYS", ["sk-or-secret"]):
+        with mock.patch.object(model, "OPENROUTER_KEYS", ["sk-or-secret"]):
             run_main(self.path("goc.epub"))
-        manifest = te._read_json(self.path("goc_vi_cache", "manifest.json"))
+        manifest = files._read_json(self.path("goc_vi_cache", "manifest.json"))
         self.assertEqual((manifest["input"], manifest["documents"]["spine"]), ("goc.epub", 2))
         self.assertNotIn("sk-or", json.dumps(manifest))
