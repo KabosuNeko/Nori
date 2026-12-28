@@ -9,6 +9,7 @@ COMMANDS = {
     "trial": ("trial.main", "cắt sách còn N mục đầu để dịch thử"),
     "translate": ("run.main", "dịch; --dry-run, --lint và --text không dịch cả cuốn"),
     "retranslate": ("workspace.retranslate", "đưa chương được chọn ra khỏi cache để dịch lại"),
+    "dialogue": ("dialogue.main", "liệt kê lời thoại có đại từ cạnh câu gốc để rà xưng hô"),
     "pronouns": ("pronouns.main", "đổi đại từ trong lời thoại của một chương đã dịch"),
     "mark": ("workspace.mark", "ghi mốc: đã duyệt, đã đối chiếu, đã xem ảnh"),
     "repair": ("repair.main", "báo cáo EPUB; có --out thì sửa phần đóng gói"),

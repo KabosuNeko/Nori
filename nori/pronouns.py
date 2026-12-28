@@ -3,7 +3,7 @@
     python -m nori pronouns <cache.html> <sua.tsv>
 
 sua.tsv: mỗi dòng `cụm cũ<TAB>cụm mới`, chép đúng từ file .html (kể cả thẻ), cụm cũ chỉ
-xuất hiện một lần. Chữ ngoài “...”, thẻ, hoặc từ không phải đại từ mà bị đổi thì báo lỗi
+xuất hiện một lần. Chữ ngoài ngoặc kép, thẻ, hoặc từ không phải đại từ mà bị đổi thì báo lỗi
 và file giữ y nguyên, kể cả các dòng đúng.
 """
 import argparse
@@ -18,8 +18,56 @@ from nori.files import write_text
 PRONOUNS = set("""tôi tao tớ mình ta mày mi ngươi cậu bạn anh chị em cô chú bác ông bà cháu con cha mẹ bố ba má
     thầy nó hắn y gã ả nàng chàng người ngài quý vị chúng bọn tụi các chủ nhân điện hạ bệ đại tiểu thư trai gái
     dì cậu mợ thím dượng cụ thần thiếp trẫm khanh huynh đệ tỷ muội tui""".split())
-# An unclosed mark opens speech that runs on into the next paragraph.
-QUOTED = re.compile(r"“[^”]*(?:”|$)")
+CLOSING = {"“": "”", "„": "“”", '"': '"', "«": "»", "「": "」", "『": "』"}
+OPENING = re.compile(f"[{''.join(CLOSING)}]")
+
+
+def speech(blocks: list) -> list:
+    """For each block, the (start, end) of what is inside double quotes, marks included."""
+    found, running = [], ""
+    for n, text in enumerate(blocks):
+        spans, position = [], 0
+        if running and _runs_on(blocks[n:], running):
+            position = _end(text, 0, running)
+            spans.append((0, position or len(text)))
+            if not position:
+                found.append(spans)
+                continue
+        running = ""
+        while mark := OPENING.search(text, position):
+            position = _end(text, mark.end(), mark[0])
+            spans.append((mark.start(), position or len(text)))
+            if not position:
+                running = mark[0]
+                break
+        found.append(spans)
+    return found
+
+
+def _end(text: str, start: int, mark: str) -> int:
+    """Just after the closing mark; 0 when there is none."""
+    closed = re.compile(f"[{CLOSING[mark]}]").search(text, start)
+    return closed.end() if closed else 0
+
+
+def _runs_on(blocks: list, mark: str) -> bool:
+    """Whether unclosed speech goes on into these blocks: the next mark closes it, instead of opening another.
+
+    Without this a forgotten closing mark would turn the narration after it into speech.
+    """
+    for text in blocks:
+        if near := re.search(f"[{mark}{CLOSING[mark]}]", text):
+            return near[0] != mark if mark != '"' else bool(text[:near.start()].strip()) and not text[near.start() - 1].isspace()
+    return False
+
+
+def _outside(blocks: list) -> list:
+    out = []
+    for text, spans in zip(blocks, speech(blocks)):
+        for start, end in reversed(spans):
+            text = text[:start] + "“”" + text[end:]
+        out.append(text)
+    return out
 
 
 def _blocks(html: str) -> list:
@@ -35,7 +83,7 @@ def problem(before: str, after: str) -> str:
     if tags[0] != tags[1]:
         return "thẻ bị đổi"
     old_blocks, new_blocks = _blocks(before), _blocks(after)
-    if [QUOTED.sub("“”", b) for b in old_blocks] != [QUOTED.sub("“”", b) for b in new_blocks]:
+    if _outside(old_blocks) != _outside(new_blocks):
         return "chữ ngoài ngoặc kép bị đổi"
     for old, new in zip(old_blocks, new_blocks):
         if old == new:
