@@ -1684,7 +1684,7 @@ def _openrouter_headers(key: str) -> dict:
         "Content-Type": "application/json",
         "Authorization": "Bearer " + key,
         "HTTP-Referer": "https://github.com/novel-translator",
-        "X-Title": "novel-translator",
+        "X-Title": "Nori",
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Mozilla/5.0",
     }
 

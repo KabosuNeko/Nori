@@ -1,8 +1,11 @@
-# novel-translator
+# Nori
 
-Dịch tiểu thuyết EPUB (tiếng Anh / tiếng Nhật / tiếng Trung → tiếng Việt) bằng
-LLM. Một script Python duy nhất, giữ nguyên cấu trúc EPUB (thẻ inline, chương,
-spine) và cache từng chương để có thể dừng và tiếp tục bất cứ lúc nào.
+Bộ hướng dẫn để agent làm ebook tiếng Việt: format EPUB và dịch tiểu thuyết (tiếng Anh /
+tiếng Nhật / tiếng Trung → tiếng Việt). Agent bắt đầu từ [AGENTS.md](AGENTS.md).
+
+Phần dưới là về `translate_epub.py`, công cụ dịch bằng LLM: một script Python duy nhất, giữ
+nguyên cấu trúc EPUB (thẻ inline, chương, spine) và cache từng chương để có thể dừng và
+tiếp tục bất cứ lúc nào.
 
 Không hardcode theo series — trỏ vào bất kỳ file `.epub` nào là chạy được.
 
