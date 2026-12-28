@@ -3,309 +3,186 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import os
 import sys
 import tempfile
-import threading
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
-from bs4 import BeautifulSoup
-
-from nori import model as llm
-from nori.cache import chapter_config, print_stale, PROMPT_VERSION, stale_chapters
-from nori.check import lint_book, lint_high
+from nori import model
+from nori.cache import outdated, read_chapter
+from nori.check import high, lint_book
 from nori.epub import normalize_encoding, read_epub, write_epub
-from nori.files import _read_clean, _sha256_file, _write_json, refuse_overwrite
-from nori.localize import localize_meta, normalize_vertical_layout, set_epub_lang
-from nori.markup import _parse_chapter_blocks, build_chunks, iter_blocks, normalize_inline_styles, restore_svg_case
-from nori.model import (
-    BackendRequest, BackendUnusable, DEFAULT_DEEPSEEK_MODEL, DEFAULT_OPENROUTER_MODEL, DEFAULT_PROVIDER,
-    is_deepseek_peak, OPENROUTER_LOCK, PROVIDERS, ServerError, STOP, USAGE, usage_summary,
-)
+from nori.files import refuse_overwrite, sha256, write_json
+from nori.localize import localize_book
+from nori.markup import normalize_inline_styles, parse_page, restore_svg_case
+from nori.model import PROVIDERS, STOP, Backend, BackendError, BackendUnusable
 from nori.review import review_chapter
-from nori.support import cast_dynamic_for_chapter, cast_for_chapter, load_sidecars, parse_cast, SIDECAR_KINDS
-from nori.translate import lang_name, system_prompt, translate_document
+from nori.support import load_support
+from nori.translate import LANGS, PROMPT_VERSION, Job, chapter_config, prepare, system_prompt, translate_chapter
+
+SHOWN = 8  # lint findings printed per chapter
+CONFIG_NAMES = {"source": "trang nguồn", "instructions": "instructions", "prompt": "prompt của công cụ",
+                "hint_once": "--hint-once-per-chunk", "src": "ngôn ngữ nguồn"}
 
 
-def build_run_manifest(args, src: str, dst: str, input_path: str, out_path: str,
-                       documents: int, total: int) -> dict:
-    """Provenance for one run, without secrets/endpoints. Stored next to cache."""
-    usage = {key: USAGE[key] for key in
-             ("requests", "input", "cached", "output", "cost")}
-    return {
-        "version": 1,
-        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "input": os.path.basename(input_path),
-        "input_sha256": _sha256_file(input_path),
-        "output": os.path.basename(out_path),
-        "src": src,
-        "dst": dst,
-        "provider": getattr(args, "provider", DEFAULT_PROVIDER),
-        "model": getattr(args, "model", ""),
-        "prompt_version": PROMPT_VERSION,
-        "documents": {"spine": total, "translated_or_cached": documents},
-        "qa": {
-            "enabled": bool(getattr(args, "qa_chapter", True)),
-            "model": getattr(args, "qa_model", None) or getattr(args, "model", ""),
-        },
-        "usage": usage,
-    }
-
-
-# Measured settings, not options: see docs/providers.md before changing one.
-FIXED = {"dst": "vi", "temperature": 0.38, "max_tokens": 12000, "timeout": 600, "retries": 3, "chunk_size": 16000,
-         "openrouter_delay": 1, "deepseek_delay": 0, "qa_model": None, "no_cache": False,
-         "glossary": None, "cast": None, "instructions": None}
-
-
-def main(argv=None):
-    p = argparse.ArgumentParser(prog="nori translate", description="Translate an EPUB novel with an LLM backend.")
-    p.add_argument("input", nargs="?", help="input .epub file")
-    p.add_argument("--text", help="translate a single string to stdout and exit")
-    p.add_argument("--src", default=None, help="source language code (default: from EPUB metadata, or 'en')")
-    p.add_argument("--model", default=None, help=f"model name (default: {DEFAULT_OPENROUTER_MODEL} for openrouter, {DEFAULT_DEEPSEEK_MODEL} for deepseek)")
-    p.add_argument("--provider", default=DEFAULT_PROVIDER, choices=PROVIDERS,
-                   help="backend: openrouter (default), deepseek (official API); keys from .env")
-    p.add_argument("--out", default=None, help="output EPUB path (default: <input_stem>_<dst>.epub)")
-    p.add_argument("--parallel", type=int, default=1,
-                   help="translate at most N chapters concurrently (default: 1; each chapter has its own cache file so threads never collide)")
-    p.add_argument("--no-or-lock", action="store_true",
-                   help="disable the OpenRouter endpoint-provider lock (allow fallback between hosts)")
-    p.add_argument("--no-qa", action="store_false", dest="qa_chapter", default=True,
-                   help="skip the per-chapter LLM QA review (default: after each translated chapter, the same model reviews the fresh cache file and writes <doc>.qa.json next to it)")
-    p.add_argument("--hint-once-per-chunk", action="store_true", dest="hint_once_per_chunk",
-                   help="send the cast/address-term hint once per chunk instead of before every dialogue block (cheaper; default keeps it next to each dialogue block)")
-    p.add_argument("--cache-dir", default=None, help="cache directory (default: <input_stem>_cache)")
-    p.add_argument("--lint", action="store_true",
-                   help="run deterministic zero-token lint on cached chapters (writes <doc>.lint.json), print a summary and exit; no API calls")
-    p.add_argument("--dry-run", action="store_true", help="parse and rebuild EPUB without translating")
-    p.set_defaults(**FIXED)
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="nori translate", description="Dịch một EPUB sang tiếng Việt. Chạy lại lệnh cũ "
+                                "chỉ dịch chương còn thiếu. glossary.txt, cast.txt, instructions.txt để cạnh sách thì tự nạp.")
+    p.add_argument("input", nargs="?", type=Path, help="sách .epub")
+    p.add_argument("--out", type=Path, help="file kết quả (mặc định: <sách>_vi.epub)")
+    p.add_argument("--cache-dir", type=Path, help="mặc định: <sách>_vi_cache")
+    p.add_argument("--parallel", type=int, default=1, metavar="N", help="dịch N chương cùng lúc")
+    p.add_argument("--dry-run", action="store_true", help="đọc và đóng gói lại, không gọi model")
+    p.add_argument("--lint", action="store_true", help="soi các chương đã dịch, không gọi model; mã 1 nếu có HIGH hoặc thiếu chương")
+    p.add_argument("--text", help="dịch một câu rồi thoát, để thử backend")
+    p.add_argument("--no-qa", action="store_true", help="không nhờ model soi lại từng chương")
+    p.add_argument("--provider", default=model.DEFAULT_PROVIDER, choices=PROVIDERS)
+    p.add_argument("--model", default="", help="mặc định theo provider")
+    p.add_argument("--no-or-lock", action="store_true", help="cho OpenRouter tự chọn máy chủ")
+    p.add_argument("--hint-once-per-chunk", action="store_true",
+                   help="nhắc xưng hô một lần mỗi đoạn gửi, thay vì trước từng lời thoại (rẻ hơn)")
+    p.add_argument("--src", help="ngôn ngữ nguồn, khi sách ghi sai: " + ", ".join(LANGS))
     args = p.parse_args(argv)
     STOP.clear()
     # A log file must show progress while the run is going, with errors in their place.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(line_buffering=True)
-
-    if args.model is None:
-        if args.provider == "deepseek":
-            args.model = DEFAULT_DEEPSEEK_MODEL
-        else:
-            args.model = DEFAULT_OPENROUTER_MODEL
-    # DeepSeek caps an answer at 8192 tokens, which leaves less room for Vietnamese.
-    args.chunk_words = 2000 if args.provider == "deepseek" else 2500
-
-    # The provider lock is a fixed config set once before any thread starts;
-    # worker threads only read this dict, so no _KEY_LOCK is needed here.
-    OPENROUTER_LOCK["enabled"] = not args.no_or_lock
+    backend = Backend(args.provider, args.model, pin_host=not args.no_or_lock)
 
     if args.text:
-        sys.exit(translate_text(args.text, args.src or "en", args.dst, args.model,
-                                 args.temperature, args.max_tokens, args.timeout,
-                                 args.glossary, args.cast,
-                                 args.provider, openrouter_delay=args.openrouter_delay,
-                                 deepseek_delay=args.deepseek_delay,
-                                 instructions=args.instructions))
-
+        try:
+            print(model.ask(backend, system_prompt(args.src or "en", "", "", json_mode=False), args.text))
+            return 0
+        except BackendError as e:
+            print(f"LỖI: {e}", file=sys.stderr)
+            return 2
     if not args.input:
-        p.error("need an input .epub (or --text)")
-    if not os.path.exists(args.input):
-        p.error(f"input not found: {args.input}")
+        p.error("cần một file .epub, hoặc --text")
 
+    out = args.out or args.input.with_name(args.input.stem + "_vi.epub")
+    cache_dir = args.cache_dir or args.input.with_name(args.input.stem + "_vi_cache")
     try:
-        book = read_epub(args.input)
-        raw_pages = {doc: book["entries"][doc] for doc in book["spine"] if doc in book["entries"]}
-        normalize_encoding(book)
-        with tempfile.TemporaryDirectory() as tmp:
-            write_epub(book, os.path.join(tmp, "check.epub"), {})
-    except (zipfile.BadZipFile, ValueError, RuntimeError, ET.ParseError) as e:
-        p.error(f"không dùng được {args.input}: {e}. Xem chi tiết: python -m nori repair {args.input}")
-
-    normalize_inline_styles(book)
-    src = args.src or book.get("lang") or "en"
-    dst = args.dst or "vi"
-    args.src, args.dst = src, dst
-
-    # Pick up cast/glossary/instructions sitting next to the book, so a series
-    # does not need three flags retyped on every run (explicit flags win).
-    load_sidecars(args)
-
-    out = args.out or f"{os.path.splitext(args.input)[0]}_{dst}.epub"
-    try:
-        refuse_overwrite(out, args.input, *(getattr(args, kind) for kind in SIDECAR_KINDS))
-    except ValueError as e:
-        p.error(str(e))
-    if not args.cache_dir and not args.no_cache:
-        args.cache_dir = f"{os.path.splitext(args.input)[0]}_{dst}_cache"
-
-    glossary_text = _read_clean(args.glossary) if args.glossary else ""
-
-    cast_always, cast_phases, cast_povs = [], [], []
-    if args.cast:
-        with open(args.cast, encoding="utf-8") as f:
-            cast_always, cast_phases, cast_povs = parse_cast(f.read())
-
-    instructions_text = _read_clean(args.instructions) if args.instructions else ""
-
+        job = open_job(args.input, backend, args.src, cache_dir, args.hint_once_per_chunk)
+        refuse_overwrite(out, args.input, *job.support.files)
+    except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
+        print(f"LỖI: {args.input}: {e}\nChưa gọi model. Xem chi tiết: python -m nori repair {args.input}", file=sys.stderr)
+        return 1
+    if job.support.files:
+        print("Nạp: " + ", ".join(path.name for path in job.support.files))
     if args.lint:
-        if args.no_cache or not args.cache_dir:
-            p.error("--lint needs chapter cache (do not use --no-cache)")
-        results = lint_book(book, args, src, dst, glossary_text)
-        missing = [doc for doc in book["spine"] if doc in book["entries"] and doc not in results
-                   and _parse_chapter_blocks(book["entries"][doc].decode("utf-8", errors="replace"))[1]]
-        total_high = 0
-        for doc, findings in results.items():
-            high = len(lint_high(findings))
-            low = sum(1 for f in findings if str(f.get("severity", "")).upper() == "LOW")
-            total_high += high
-            print(f"LINT {doc}: {high} HIGH, {low} LOW")
-            for f in findings[:8]:
-                print(f"  [{f.get('severity')}/{f.get('type')}] {f.get('detail')}")
-        print(f"Lint complete: {len(results)} chapter(s), {total_high} HIGH finding(s).")
-        if missing:
-            print(f"THIẾU {len(missing)} chương chưa dịch trong {args.cache_dir}: {', '.join(missing)}")
-        if total_high or missing:
-            sys.exit(1)
-        return
-
-    print(f"Book: {args.input} ({len(book['spine'])} documents), {lang_name(src)} -> {lang_name(dst)}, model {args.model}")
-    if args.provider == "deepseek" and is_deepseek_peak():
-        print("[note] DeepSeek is in its PEAK price window right now (tokens cost 2x). "
-              "Off-peak = every other hour incl. weekends: 01:00-04:00 and 06:00-10:00 UTC "
-              "Mon-Fri are peak, i.e. 08:00-11:00 and 13:00-17:00 Vietnam time.")
-
+        return lint(job)
     if args.dry_run:
-        for doc in book["spine"]:
-            try:
-                soup = BeautifulSoup(book["entries"][doc].decode("utf-8", errors="replace"), "html.parser")
-                blocks = list(iter_blocks(soup))
-                print(f"  [dry] {doc}: {len(blocks)} blocks, {len(build_chunks(blocks, args.chunk_size, args.chunk_words, soup))} chunks")
-            except Exception as e:
-                print(f"  [dry] {doc}: ERROR {e}")
-        normalize_vertical_layout(book, args.dst)
-        write_epub(book, out, {})
-        print(f"Dry-run OK. Wrote {out} (untranslated, structure preserved).")
-        return
+        return dry_run(job, out)
+    return translate_book(job, args.input, out, args.parallel, ask_model=not args.no_qa)
 
-    book["config"] = {}
-    for i, doc in enumerate(book["spine"], 1):
-        if doc not in raw_pages:
-            continue
-        _soup, blocks = _parse_chapter_blocks(book["entries"][doc].decode("utf-8", errors="replace"), src)
-        if blocks:
-            book["config"][doc] = chapter_config(
-                args, raw_pages[doc], " ".join(b.get_text(" ") for b in blocks), glossary_text,
-                cast_for_chapter(cast_always, cast_phases, i, cast_povs)[0], instructions_text)
-    if args.cache_dir and not args.no_cache:
-        print_stale(*stale_chapters(args.cache_dir, book["config"]))
 
-    t0 = time.time()
-    changed = {}
-    ok_docs = 0
-    total = len(book["spine"])
-    print_lock = threading.Lock()
+def open_job(path: Path, backend: Backend, src: str | None, cache_dir: Path, hint_once: bool = False) -> Job:
+    """Read everything and prove that the book can be written again, before any request is paid for."""
+    book = read_epub(path)
+    pages = {doc: book["entries"][doc] for doc in book["spine"] if doc in book["entries"]}
+    normalize_encoding(book)
+    with tempfile.TemporaryDirectory() as tmp:
+        write_epub(book, Path(tmp, "check.epub"), {})
+    normalize_inline_styles(book)
+    job = Job(book, backend, src or book["lang"] or "en", load_support(path), cache_dir, hint_once)
+    for doc, source in pages.items():
+        if parse_page(job.source(doc), job.src)[1]:
+            job.configs[doc] = chapter_config(job, doc, source)
+    return job
 
-    def _translate_one(doc, i):
-        tb = time.time()
+
+def print_outdated(job: Job) -> None:
+    changed, unknown = outdated(job.cache_dir, job.configs)
+    if changed:
+        print(f"[cache] {len(changed)} chương dịch bằng cấu hình khác, vẫn dùng lại:")
+        for doc, names in changed.items():
+            print(f"  {job.number(doc)} {doc}: đổi {', '.join(CONFIG_NAMES.get(n, n) for n in names)}")
+    if unknown:
+        print(f"[cache] {len(unknown)} chương không rõ cấu hình (cache cũ), vẫn dùng lại: "
+              + ", ".join(str(job.number(doc)) for doc in unknown))
+
+
+def lint(job: Job) -> int:
+    results = lint_book(job.book, job.cache_dir, job.src, job.support.glossary)
+    total = 0
+    for doc, findings in results.items():
+        serious = high(findings)
+        total += len(serious)
+        print(f"{job.number(doc)} {doc}: {len(serious)} HIGH, {len(findings) - len(serious)} LOW")
+        for finding in sorted(findings, key=lambda f: f.severity)[:SHOWN]:
+            print(f"  [{finding.severity} {finding.type}] {finding.detail}")
+        if len(findings) > SHOWN:
+            print(f"  ... và {len(findings) - SHOWN} chỗ nữa, xem file .lint.json")
+    missing = [doc for doc in job.configs if doc not in results]
+    print(f"Đã soi {len(results)} chương: {total} HIGH.")
+    if missing:
+        print(f"THIẾU {len(missing)} chương chưa có trong {job.cache_dir}: {', '.join(missing)}")
+    return 1 if total or missing else 0
+
+
+def dry_run(job: Job, out: Path) -> int:
+    print(f"{job.book['title']}: {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ, nguồn {job.src}")
+    for doc in job.configs:
+        chunks = prepare(job, doc)[1]
+        print(f"  {job.number(doc)} {doc}: {sum(len(c.blocks) for c in chunks)} khối, {len(chunks)} lượt gọi")
+    write_epub(job.book, out, {})
+    print(f"Đọc và đóng gói được. Đã ghi {out}, chưa dịch.")
+    return 0
+
+
+def translate_book(job: Job, source: Path, out: Path, parallel: int, ask_model: bool) -> int:
+    print(f"Dịch {source}: {len(job.configs)} chương có chữ, model {job.backend.model}")
+    if job.backend.provider == "deepseek" and model.is_deepseek_peak():
+        print("[giá] DeepSeek đang giờ cao điểm, đắt gấp đôi: 08:00-11:00 và 13:00-17:00 giờ Việt Nam, thứ Hai tới thứ Sáu.")
+    print_outdated(job)
+
+    def one(doc: str) -> str | None:
+        started, label = time.time(), f"  [{job.number(doc)}/{len(job.book['spine'])}] {doc}"
         try:
-            cast_text, cast_hint = cast_for_chapter(cast_always, cast_phases, i, cast_povs)
-            cast_static = "\n".join(cast_always)
-            dynamic_cast = cast_dynamic_for_chapter(cast_phases, cast_povs, i)
-            new_html = translate_document(
-                book, doc, args, glossary_text, cast_static, cast_hint,
-                instructions_text,
-                chapter_context=dynamic_cast)
-        except Exception as e:
-            with print_lock:
-                if not STOP.is_set():
-                    print(f"  [{i}/{total}] {doc}: FAILED ({e})", file=sys.stderr)
-                if isinstance(e, BackendUnusable):
-                    STOP.set()
-            return doc, None
-        new_html, note, err = review_chapter(book, doc, new_html, args, glossary_text,
-                                                 cast_text, cast_hint, instructions_text)
-        if err:
-            with print_lock:
-                print(f"  [{i}/{total}] {doc}: QA failed ({err})", file=sys.stderr)
-        elif note:
-            with print_lock:
-                print(f"  [{i}/{total}] {doc}: {note} ({(time.time()-tb):.1f}s)")
-        with print_lock:
-            print(f"  [{i}/{total}] {doc}: done ({(time.time()-tb):.1f}s)")
-        return doc, new_html
-
-    if args.parallel > 1:
-        with ThreadPoolExecutor(max_workers=args.parallel) as ex:
-            futures = [ex.submit(_translate_one, doc, i)
-                       for i, doc in enumerate(book["spine"], 1)]
-            try:
-                for fut in as_completed(futures):
-                    doc, new_html = fut.result()
-                    if new_html is not None:
-                        changed[doc] = new_html.encode("utf-8")
-                        ok_docs += 1
-            except BaseException:
+            html = translate_chapter(job, doc)
+        except BackendError as e:
+            if not STOP.is_set():
+                print(f"{label}: LỖI, {e}", file=sys.stderr)
+            if isinstance(e, BackendUnusable):
                 STOP.set()
-                ex.shutdown(cancel_futures=True)
-                raise
-    else:
-        for i, doc in enumerate(book["spine"], 1):
-            doc, new_html = _translate_one(doc, i)
-            if new_html is not None:
-                changed[doc] = new_html.encode("utf-8")
-                ok_docs += 1
-    print(f"Translated {ok_docs}/{total} documents in {(time.time()-t0)/60:.1f} min.")
-    # Pages without text are never in `changed` either; only count real chapters.
-    failed = [doc for doc in book["spine"] if doc not in changed and _parse_chapter_blocks(
-        book["entries"].get(doc, b"").decode("utf-8", errors="replace"))[1]]
-
-    for doc, html in changed.items():
-        source = book["entries"][doc].decode("utf-8", errors="replace")
-        changed[doc] = restore_svg_case(html.decode("utf-8"), source).encode("utf-8")
-
-    try:
-        set_epub_lang(book, dst)
-        n_vert, _flipped = normalize_vertical_layout(book, dst)
-        localize_meta(book, changed, dst)
-        write_epub(book, out, changed)
-        manifest_path = (os.path.join(args.cache_dir, "manifest.json")
-                         if args.cache_dir and not args.no_cache
-                         else os.path.splitext(out)[0] + ".manifest.json")
+            return None
+        notes = []
         try:
-            _write_json(manifest_path, build_run_manifest(
-                args, src, dst, args.input, out, ok_docs, total))
-        except OSError as e:
-            print(f"[warn] could not write run manifest {manifest_path}: {e}", file=sys.stderr)
-        vert_note = f", normalized {n_vert} vertical stylesheet(s)" if (n_vert or _flipped) else ""
-        print(f"Wrote {out} ({len(changed)} translated documents){vert_note}.")
-        summary = usage_summary()
-        if summary:
-            print(summary)
-    except Exception as e:
-        print(f"ERROR writing output EPUB: {e}", file=sys.stderr)
-        sys.exit(1)
+            html, notes = review_chapter(job, doc, html, ask_model)
+        except BackendError as e:  # the chapter itself is translated and saved, perhaps already repaired
+            print(f"{label}: chưa QA được, {e}", file=sys.stderr)
+            html = read_chapter(job.cache_dir, doc)
+        print(f"{label}: xong ({time.time() - started:.0f}s)" + "".join(f", {note}" for note in notes))
+        return html
+
+    pages = {}
+    with ThreadPoolExecutor(max_workers=max(1, parallel)) as pool:
+        waiting = {pool.submit(one, doc): doc for doc in job.configs}
+        try:
+            for done in as_completed(waiting):
+                if done.result() is not None:
+                    pages[waiting[done]] = restore_svg_case(done.result(), job.source(waiting[done]))
+        except BaseException:
+            STOP.set()
+            pool.shutdown(cancel_futures=True)
+            raise
+
+    localize_book(job.book, pages)
+    write_epub(job.book, out, {doc: html.encode("utf-8") for doc, html in pages.items()})
+    write_json(job.cache_dir / "manifest.json", {
+        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "input": source.name, "input_sha256": sha256(source.read_bytes()), "output": out.name, "src": job.src,
+        "provider": job.backend.provider, "model": job.backend.model, "prompt": PROMPT_VERSION,
+        "chapters": len(job.configs), "translated": len(pages), "usage": dict(model.USAGE)})
+    print(f"Đã dịch {len(pages)}/{len(job.configs)} chương. Đã ghi {out}.")
+    if model.usage_summary():
+        print(model.usage_summary())
+    failed = [doc for doc in job.configs if doc not in pages]
     if failed:
-        print(f"ERROR: {len(failed)} chapter(s) left untranslated, run again to retry: "
-              + ", ".join(failed), file=sys.stderr)
-        sys.exit(1)
-
-
-def translate_text(text, src, dst, model, temperature, max_tokens, timeout, glossary, cast, provider=DEFAULT_PROVIDER, openrouter_delay=0.0, deepseek_delay=0.0, instructions=None):
-    gl = _read_clean(glossary) if glossary else ""
-    ct = ""
-    if cast:
-        with open(cast, encoding="utf-8") as f:
-            ct = "\n".join(parse_cast(f.read())[0])
-    ins = _read_clean(instructions) if instructions else ""
-    try:
-        print(llm.translate(model=model, system=system_prompt(src, dst, gl, ct, json_mode=False, instructions=ins),
-                        user=text, temperature=temperature, max_tokens=max_tokens,
-                        timeout=timeout, provider=provider,
-                        openrouter_delay=openrouter_delay, deepseek_delay=deepseek_delay))
-        return 0
-    except (ServerError, BackendRequest, RuntimeError) as e:
-        sys.stderr.write(f"Remote API failed: {e}\n")
-        return 2
+        print(f"LỖI: {len(failed)} chương chưa dịch, chạy lại lệnh này để dịch tiếp: {', '.join(failed)}", file=sys.stderr)
+        return 1
+    return 0

@@ -6,13 +6,13 @@ sua.tsv: mỗi dòng `cụm cũ<TAB>cụm mới`, chép đúng từ file .html (
 xuất hiện một lần. Chữ ngoài “...”, thẻ, hoặc từ không phải đại từ mà bị đổi thì báo lỗi
 và file giữ y nguyên, kể cả các dòng đúng.
 """
+import argparse
 import difflib
 import re
-import sys
 from pathlib import Path
 
-from nori.compare import _BREAK, _Flow, outline
-from nori.files import _atomic_write_text
+from nori.compare import BREAK, Flow, outline
+from nori.files import write_text
 
 # Words of pronouns and address terms; "Chủ nhân", "điện hạ", "chúng ta" count word by word.
 PRONOUNS = set("""tôi tao tớ mình ta mày mi ngươi cậu bạn anh chị em cô chú bác ông bà cháu con cha mẹ bố ba má
@@ -23,10 +23,10 @@ QUOTED = re.compile(r"“[^”]*(?:”|$)")
 
 
 def _blocks(html: str) -> list:
-    flow = _Flow()
+    flow = Flow()
     flow.feed(html)
     flow.close()
-    return "".join(flow.text).split(_BREAK)
+    return "".join(flow.text).split(BREAK)
 
 
 def problem(before: str, after: str) -> str:
@@ -49,8 +49,11 @@ def problem(before: str, after: str) -> str:
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    cache, fixes = Path(argv[0]), Path(argv[1])
+    parser = argparse.ArgumentParser(prog="nori pronouns", description=__doc__.splitlines()[0])
+    parser.add_argument("cache", type=Path, metavar="chuong.html", help="file .html trong goc_vi_cache")
+    parser.add_argument("fixes", type=Path, metavar="sua.tsv", help="mỗi dòng: cụm cũ<TAB>cụm mới")
+    args = parser.parse_args(argv)
+    cache, fixes = args.cache, args.fixes
     original = html = cache.read_text(encoding="utf-8")
     errors, count = [], 0
     for number, line in enumerate(fixes.read_text(encoding="utf-8").splitlines(), 1):
@@ -72,6 +75,6 @@ def main(argv=None) -> int:
         print("KHÔNG SỬA GÌ, file giữ y nguyên:\n  " + "\n  ".join(errors))
         return 1
     if html != original:
-        _atomic_write_text(str(cache), html)
+        write_text(cache, html)
     print(f"Đã sửa {count} chỗ. Chữ ngoài ngoặc kép và thẻ y nguyên.")
     return 0

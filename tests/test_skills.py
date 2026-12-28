@@ -54,6 +54,7 @@ class TestSkills(unittest.TestCase):
                 first = z.infolist()[0]
             self.assertEqual((first.filename, first.compress_type), ("mimetype", zipfile.ZIP_STORED))
             self.assertIn("Bố cục: ĐẠT", done.stdout)
+            before = Path(tmp, "sau.epub").read_bytes()
             chapter = Path(tmp, "work", "OEBPS", "chap1.xhtml")
             chapter.write_text(chapter.read_text(encoding="utf-8").replace("stormy ", "").replace(
                 "</h1>", " khác</h1><p>* * *</p><p class='br'>* * *</p><p>&#160;</p>"), encoding="utf-8")
@@ -62,6 +63,11 @@ class TestSkills(unittest.TestCase):
             self.assertIn("ngắt cảnh chưa có class br: 1", done.stdout)
             self.assertIn("đoạn trống: 1", done.stdout)
             self.assertIn("tiêu đề không có trong mục lục: Chapter One khác", done.stdout)
+            self.assertNotEqual(before, Path(tmp, "sau.epub").read_bytes())
+            done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp, "--accept-layout"], capture_output=True,
+                                  text=True, env=env)
+            self.assertIn("Bố cục: ĐẠT, 3 chỗ đã giải thích", done.stdout)
+            self.assertIn("LỆCH", done.stdout)
 
     def test_exact_punctuation_step(self):
         """After punctuation, only that tool's own changes may separate the book from its source."""

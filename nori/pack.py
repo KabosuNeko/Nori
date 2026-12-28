@@ -1,26 +1,21 @@
-"""Đóng gói work/ thành sau.epub rồi chạy trọn vòng kiểm tra trên chính file đó.
+"""Đóng gói work/ thành sau.epub rồi chạy trọn vòng kiểm tra trên chính file đó."""
+from __future__ import annotations
 
-    python -m nori pack books/<ten> [--punctuation-fixed] [trang ...]
-
-trang là đường dẫn trong work/, ví dụ OEBPS/ch003.xhtml. Thêm @N để bỏ qua N phần
-tử đầu của body và chụp đoạn giữa hoặc cuối chương: OEBPS/ch003.xhtml@40.
---punctuation-fixed: sách đã qua punctuation, so chữ bỏ qua kiểu dấu câu, rồi so
-chính xác với bản gốc sau khi chỉ chạy punctuation.
-"""
+import argparse
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-from nori.compare import _markup
-from nori.epub import read_epub
-from nori.files import refuse_overwrite
-from nori.markup import _is_scene_break_block
+from nori import compare
+from nori.epub import HTML_ENDINGS, read_epub
+from nori.files import refuse_overwrite, sha256, write_json
+from nori.markup import is_scene_break
 from nori.punctuation import fix_page
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +34,7 @@ def shoot(book: Path, page: str, out: Path) -> bool:
     name, _, skip = page.partition("@")
     source = book / name
     if not source.is_file():
-        print(f"  không có trang {name}", flush=True)
+        print(f"  không có trang {name}")
         return False
     if skip:
         text = source.read_text(encoding="utf-8")
@@ -54,26 +49,24 @@ def shoot(book: Path, page: str, out: Path) -> bool:
     return out.is_file()
 
 
-def compare(before: Path, after: Path, *options) -> str:
-    run = subprocess.run([sys.executable, "-m", "nori", "compare", str(before), str(after), *options], cwd=ROOT)
-    return "ĐẠT" if run.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
-
+def compared(before: Path, after: Path, *options) -> str:
+    return "LỆCH, đọc từng chỗ ở trên" if compare.main([str(before), str(after), *options]) else "ĐẠT"
 
 def normalized_source(before: Path, out: Path) -> None:
     """The source book after punctuation alone: the only punctuation changes allowed."""
     with zipfile.ZipFile(before) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name in source.namelist():
             data = source.read(name)
-            if name.lower().endswith((".xhtml", ".html", ".htm")):
-                data = fix_page(_markup(data))[0].encode("utf-8")
+            if name.lower().endswith(HTML_ENDINGS):
+                data = fix_page(compare.decode_loosely(data))[0].encode("utf-8")
             z.writestr(name, data)
 
 
 def layout_problems(path: Path) -> list:
     """Layout rules a script can count; the rest needs eyes."""
-    book = read_epub(str(path))
+    book = read_epub(path)
     pages = {n: BeautifulSoup(book["entries"][n], "html.parser") for n in book["entries"]
-             if n.lower().endswith((".xhtml", ".html", ".htm"))}
+             if n.lower().endswith(HTML_ENDINGS)}
     toc = " ".join(" ".join(nav.get_text().split()) for soup in pages.values() for nav in soup.find_all("nav"))
     problems = []
     for name in book["spine"]:
@@ -81,7 +74,7 @@ def layout_problems(path: Path) -> list:
         if soup is None or soup.find("nav"):
             continue
         paragraphs = soup.find_all("p")
-        breaks = sum(_is_scene_break_block(p) and "br" not in p.get("class", []) for p in paragraphs)
+        breaks = sum(is_scene_break(p) and "br" not in p.get("class", []) for p in paragraphs)
         empty = sum(not p.get_text(strip=True) and not p.find(["img", "svg", "hr"]) for p in paragraphs)
         if breaks:
             problems.append(f"{name}: ngắt cảnh chưa có class br: {breaks}")
@@ -104,42 +97,54 @@ def touches_right_edge(shot: Path) -> bool:
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    folder, pages = Path(argv[0]).resolve(), argv[1:]
-    punctuation = "--punctuation-fixed" in pages
-    pages = [p for p in pages if not p.startswith("--")]
+    parser = argparse.ArgumentParser(prog="nori pack", description=__doc__)
+    parser.add_argument("folder", type=Path, help="books/<tên>, có goc.epub, goc.sha256 và work/")
+    parser.add_argument("pages", nargs="*", metavar="trang", help="trang cần chụp, tính từ work/, ví dụ OEBPS/ch003.xhtml; "
+                        "thêm @40 để bỏ qua 40 phần tử đầu và chụp giữa hoặc cuối chương")
+    parser.add_argument("--punctuation-fixed", action="store_true", help="work/ đã qua lệnh punctuation: so chữ bỏ qua "
+                        "dấu câu, rồi so chính xác với bản gốc sau khi chỉ chạy punctuation")
+    parser.add_argument("--accept-layout", action="store_true",
+                        help="đã xem và giải thích được mọi chỗ bố cục được liệt kê ở lần chạy trước")
+    args = parser.parse_args(argv)
+    folder, pages = args.folder.resolve(), args.pages
     before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
+    if not (folder / "work").is_dir() or not before.is_file():
+        parser.error(f"{args.folder} cần có goc.epub và thư mục work/")
     try:
-        refuse_overwrite(str(after), str(before))
+        refuse_overwrite(after, before)
     except ValueError as e:
-        sys.exit(f"LỖI: {e}")
+        parser.error(str(e))
     pack(folder / "work", after)
     # Old screenshots would show a package that no longer exists.
     shutil.rmtree(shots, ignore_errors=True)
     shots.mkdir()
     status = {}
 
-    if punctuation:
-        status["So chữ và ảnh (bỏ qua dấu câu)"] = compare(before, after, "--ignore-punctuation")
+    if args.punctuation_fixed:
+        status["So chữ và ảnh (bỏ qua dấu câu)"] = compared(before, after, "--ignore-punctuation")
         # That mode cannot see a flipped quote or lost spacing, so compare exactly
         # with the source as the tool alone would have left it.
-        print("\nSO DẤU CÂU CHÍNH XÁC", flush=True)
+        print("\nSO DẤU CÂU CHÍNH XÁC")
         with tempfile.TemporaryDirectory() as tmp:
             expected = Path(tmp, "goc-da-chuan.epub")
             normalized_source(before, expected)
-            status["So dấu câu chính xác"] = compare(expected, after)
+            status["So dấu câu chính xác"] = compared(expected, after)
     else:
-        status["So chữ và ảnh"] = compare(before, after)
+        status["So chữ và ảnh"] = compared(before, after)
 
-    layout = layout_problems(after)
-    print("\n".join(layout), flush=True)
-    status["Bố cục"] = "ĐẠT" if not layout else f"CẦN SỬA hoặc giải thích, {len(layout)} chỗ ở trên"
+    try:
+        layout = layout_problems(after)
+    except (ValueError, ET.ParseError) as e:
+        layout = [f"không đọc được sau.epub: {e}"]
+    print("\n".join(layout))
+    status["Bố cục"] = "ĐẠT" if not layout else f"ĐẠT, {len(layout)} chỗ đã giải thích" if args.accept_layout \
+        else f"CẦN SỬA, hoặc giải thích được rồi thêm --accept-layout, {len(layout)} chỗ ở trên"
 
     if shutil.which("epubcheck"):
         check = subprocess.run(["epubcheck", str(after)], capture_output=True, text=True)
         lines = (check.stdout + check.stderr).splitlines()
         problems = [ln for ln in lines if ln.startswith(("FATAL", "ERROR", "WARNING"))]
-        print("\n".join(problems[:30]), flush=True)
+        print("\n".join(problems[:30]))
         clean = check.returncode == 0 and not problems
         status["EPUBCheck"] = "ĐẠT 0/0" if clean else f"CHƯA ĐẠT, {len(problems)} lỗi hoặc cảnh báo"
     else:
@@ -162,6 +167,8 @@ def main(argv=None) -> int:
     else:
         status["Chụp trang"] = "CHƯA CHỤP"
 
+    # `status` reads this, so an edit made after the last check shows up.
+    write_json(folder / "kiem-tra.json", {"sau_sha256": sha256(after.read_bytes()), "ket_qua": status})
     print("\nTỔNG KẾT")
     for label, result in status.items():
         print(f"  {label}: {result}")

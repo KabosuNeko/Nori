@@ -15,9 +15,9 @@ import zipfile
 
 from bs4 import BeautifulSoup
 
-from nori.compare import HTML_EXT, IMAGE_EXT, _images, _markup, outline
-from nori.epub import _safe_zip_name, epub_structure_problems, read_epub, write_epub
-from nori.files import _replace_retry
+from nori.compare import IMAGE_ENDINGS, decode_loosely, image_hashes, outline
+from nori.epub import HTML_ENDINGS, is_safe_name, read_epub, structure_problems, write_epub
+from nori.files import replace
 from nori.markup import ATOMIC_TAGS, iter_blocks
 
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
@@ -56,7 +56,7 @@ def spine_text(book: dict) -> list:
 def _pages(book: dict) -> list:
     """Spine pages in reading order, then the other HTML files (nav, notes)."""
     names = [n for n in dict.fromkeys(book["spine"]) if n in book["entries"]]
-    return names + [n for n in book["entries"] if n.lower().endswith(HTML_EXT) and n not in names]
+    return names + [n for n in book["entries"] if n.lower().endswith(HTML_ENDINGS) and n not in names]
 
 
 def verify(before: dict, after: dict, renames: dict) -> None:
@@ -75,7 +75,7 @@ def verify(before: dict, after: dict, renames: dict) -> None:
             raise ValueError(f"chữ bị đổi: {name}")
         if old_tags != new_tags:
             raise ValueError(f"cấu trúc bị đổi: {name}")
-    if _images(old["entries"]) != _images(after["entries"]):
+    if image_hashes(old["entries"]) != image_hashes(after["entries"]):
         raise ValueError("ảnh bị đổi")
 
 
@@ -104,15 +104,15 @@ def image_size(data: bytes) -> tuple | None:
 
 
 def _fix_paths(path: str, entries: dict, fixes, blockers: list) -> tuple:
-    """Fix mimetype and '..' names; every other structure problem blocks --apply."""
+    """Fix mimetype and '..' names; every other structure problem blocks the repair."""
     renames = {}
-    for problem in epub_structure_problems(path):
+    for problem in structure_problems(path):
         if "mimetype" in problem:
             fixes["mimetype đứng đầu, không nén, đúng nội dung"].append(problem)
             continue
         name = problem.removeprefix("unsafe zip path: ")
         target = posixpath.normpath(name)
-        if name == problem or not _safe_zip_name(target):
+        if name == problem or not is_safe_name(target):
             blockers.append(problem)
         elif entries.get(target, entries[name]) != entries[name] or target in renames.values():
             blockers.append(f"{problem} (trùng tên với {target} nhưng khác nội dung)")
@@ -193,7 +193,7 @@ def _note_metadata(opf, notes) -> None:
 
 
 def _note_page(name: str, data: bytes, in_spine: bool, notes) -> None:
-    soup = BeautifulSoup(_markup(data), "html.parser")
+    soup = BeautifulSoup(decode_loosely(data), "html.parser")
     for image in soup.find_all(("img", "image")):
         src = image.get("src") or image.get("xlink:href") or image.get("href") or ""
         if re.match(r"(?:https?:)?//", src):
@@ -246,7 +246,7 @@ def inspect_epub(path: str) -> Result:
     for name in pages:
         _note_page(name, entries[name], name in book["spine"], notes)
     for name, data in entries.items():
-        if name.lower().endswith(IMAGE_EXT) and not name.lower().endswith(".svg"):
+        if name.lower().endswith(IMAGE_ENDINGS) and not name.lower().endswith(".svg"):
             size = image_size(data)
             if size is None:
                 notes["không đọc được kích thước ảnh"].append(name)
@@ -259,7 +259,7 @@ def inspect_epub(path: str) -> Result:
 def print_report(path: str, result: Result) -> None:
     print(f"Sách: {path}")
     for heading, groups in (("SỬA ĐƯỢC (nhóm A)", result.fixes), ("CHỈ BÁO CÁO, không tự sửa", result.notes),
-                            ("CHẶN --apply", {b: [] for b in result.blockers})):
+                            ("CHẶN việc sửa", {b: [] for b in result.blockers})):
         if not groups and heading.startswith("CHẶN"):
             continue
         print(f"\n{heading}")
@@ -289,7 +289,7 @@ def apply_fixes(path: str, result: Result, out: str) -> None:
             raise ValueError("chạy lần hai vẫn còn thay đổi: " + "; ".join(again))
         if os.path.lexists(out):
             raise ValueError(f"file đã tồn tại: {out}")
-        _replace_retry(written, out)
+        replace(written, out)
 
 
 def main(argv=None) -> int:
@@ -307,7 +307,7 @@ def main(argv=None) -> int:
         elif args.out:
             apply_fixes(args.epub, result, args.out)
             print(f"\nĐã ghi: {args.out}\nChữ, cấu trúc và ảnh khớp bản gốc. LƯU Ý: chưa chạy EPUBCheck.")
-    except (OSError, ValueError, RuntimeError, ET.ParseError, zipfile.BadZipFile) as e:
+    except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
         print(f"LỖI: {e}. Không ghi file.", file=sys.stderr)
         return 1
     return 0

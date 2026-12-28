@@ -19,12 +19,11 @@ from bs4.dammit import UnicodeDammit
 from nori.epub import read_epub, resolve_href
 from nori.markup import INLINE_TAGS
 
-HTML_EXT = (".html", ".htm", ".xhtml")
-IMAGE_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff", ".avif")
+IMAGE_ENDINGS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff", ".avif")
 MAX_DIFFERENCES = 200
 
 
-class _Outline(HTMLParser):
+class Outline(HTMLParser):
     """Text and tag sequence of a page, without head, script and style content."""
 
     def __init__(self):
@@ -57,7 +56,7 @@ class _Outline(HTMLParser):
         self.handle_data(data)
 
 
-def _markup(data: bytes) -> str:
+def decode_loosely(data: bytes) -> str:
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
@@ -65,23 +64,23 @@ def _markup(data: bytes) -> str:
 
 
 def outline(data: bytes) -> tuple:
-    parser = _Outline()
-    parser.feed(_markup(data))
+    parser = Outline()
+    parser.feed(decode_loosely(data))
     parser.close()
     return "".join(parser.text), parser.tags
 
 
-def _images(entries: dict) -> dict:
-    return {n: hashlib.sha256(d).hexdigest() for n, d in entries.items() if n.lower().endswith(IMAGE_EXT)}
+def image_hashes(entries: dict) -> dict:
+    return {n: hashlib.sha256(d).hexdigest() for n, d in entries.items() if n.lower().endswith(IMAGE_ENDINGS)}
 
 
 # Tags that do not separate words; anything else counts as a break.
 _INLINE = INLINE_TAGS + ("img", "image", "svg", "wbr", "small", "big", "font", "s", "strike", "del", "ins",
                             "q", "cite", "mark", "abbr", "dfn", "kbd", "samp", "var", "tt", "time", "bdi", "bdo")
-_BREAK = "\x1e"
+BREAK = "\x1e"
 
 
-class _Flow(_Outline):
+class Flow(Outline):
     """Prose with block breaks marked, plus image sources; the <nav> list is not prose."""
 
     def __init__(self):
@@ -104,14 +103,14 @@ class _Flow(_Outline):
 
     def _break(self, tag):
         if tag not in _INLINE:
-            self.text.append(_BREAK)
+            self.text.append(BREAK)
 
     def handle_data(self, data):
         if not self.in_nav:
             super().handle_data(data)
 
 
-class _Book:
+class Prose:
     """Whole-book prose without whitespace, with the gap before every character kept apart."""
 
     def __init__(self, path, ignore_punctuation=False):
@@ -120,21 +119,21 @@ class _Book:
         if missing:
             raise ValueError(f"{path}: spine thiếu file {', '.join(missing)}")
         self.hashes = {}
-        for name, digest in _images(book["entries"]).items():
+        for name, digest in image_hashes(book["entries"]).items():
             self.hashes.setdefault(digest, name)
         self.shown = set()
         chars, gaps, self.starts, self.names, length = [], [], [], book["spine"], 0
         for name in book["spine"]:
-            flow = _Flow()
-            flow.feed(_markup(book["entries"][name]))
+            flow = Flow()
+            flow.feed(decode_loosely(book["entries"][name]))
             flow.close()
             self.starts.append(length)
             prose = "".join(flow.text)
             if ignore_punctuation:
                 prose = re.sub(r"\.{2,}[.…]*|…[.…]*", "…", re.sub("[“”]", '"', re.sub("[‘’]", "'", prose)))
-            for space, word in re.findall(r"(\s*)(\S+)", _BREAK + prose):
+            for space, word in re.findall(r"(\s*)(\S+)", BREAK + prose):
                 chars.append(word)
-                gaps.append((_BREAK if _BREAK in space else "\xa0" if "\xa0" in space else " " if space else "-") + "-" * (len(word) - 1))
+                gaps.append((BREAK if BREAK in space else "\xa0" if "\xa0" in space else " " if space else "-") + "-" * (len(word) - 1))
                 length += len(word)
             for src in flow.images:
                 target = resolve_href(posixpath.dirname(name), src)
@@ -172,7 +171,7 @@ def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> 
     space is a text change. ignore_punctuation accepts other quote and ellipsis
     styles and any spacing that does not glue or split a word.
     """
-    a, b = _Book(before, ignore_punctuation), _Book(after, ignore_punctuation)
+    a, b = Prose(before, ignore_punctuation), Prose(after, ignore_punctuation)
     found = collections.defaultdict(list)
     (a_parts, a_starts), (b_parts, b_starts) = _sentences(a.chars), _sentences(b.chars)
     for op, i, i2, j, j2 in difflib.SequenceMatcher(None, a_parts, b_parts).get_opcodes():
@@ -191,7 +190,7 @@ def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> 
             if ignore_punctuation and not ((old == "-") != (new == "-") and k and b.chars[j + k].isalnum()
                                            and b.chars[j + k - 1].isalnum()):
                 continue
-            if old != new and new != _BREAK and (old != _BREAK or new == "-"):
+            if old != new and new != BREAK and (old != BREAK or new == "-"):
                 found["khoảng trắng giữa chữ bị đổi"].append(
                     f"{a.page(i + k)} -> {b.page(j + k)}\n        trước: {a.excerpt(i + k - 20, i + k + 20)}"
                     f"\n        sau:   {b.excerpt(j + k - 20, j + k + 20)}")

@@ -4,6 +4,7 @@
 
 Chỉ là gợi ý để người hoặc agent chọn: có cả từ thường không cần đưa vào glossary.
 """
+import argparse
 import collections
 import re
 import sys
@@ -11,8 +12,8 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-from nori.epub import read_epub
-from nori.support import _term_in_text, parse_glossary
+from nori.epub import normalize_encoding, read_epub
+from nori.support import load_support
 
 MIN_COUNT = 5
 SHOWN = 30
@@ -28,21 +29,26 @@ CJK_TERM = re.compile(r"[\u30a1-\u30fa\u30fc]{3,}|[\u4e00-\u9fff]{2,6}")
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    folder = Path(argv[0])
-    book = read_epub(str(folder / "goc.epub"))
+    parser = argparse.ArgumentParser(prog="nori terms", description=__doc__.splitlines()[0])
+    parser.add_argument("folder", type=Path, help="books/<tên>, có goc.epub")
+    source = parser.parse_args(argv).folder / "goc.epub"
+    try:
+        book = read_epub(source)
+        normalize_encoding(book)
+        glossary = load_support(source).glossary
+    except (OSError, ValueError) as e:
+        print(f"LỖI: {e}", file=sys.stderr)
+        return 1
     text = "\n".join(BeautifulSoup(book["entries"].get(n, b""), "html.parser").get_text(" ") for n in book["spine"])
-    glossary = folder / "glossary.txt"
-    entries = parse_glossary(glossary.read_text(encoding="utf-8")) if glossary.is_file() else []
-    terms = sorted({t for e in entries for t in e["terms"]}, key=len, reverse=True)
+    terms = sorted({name for term in glossary for name in term.names}, key=len, reverse=True)
     targets = collections.defaultdict(dict)
-    for entry in entries:
-        for term in entry["terms"] if entry["policy"] != "forbidden" else []:
-            targets[term.casefold()][entry["target"]] = term
+    for term in glossary:
+        for name in term.names if term.policy != "forbidden" else ():
+            targets[name.casefold()][term.target] = name
     for found in targets.values():
         if len(found) > 1:
             print(f"MÂU THUẪN {next(iter(found.values()))}: {' / '.join(found)}")
-    unused = [e["source"] for e in entries if not any(_term_in_text(t, text) for t in e["terms"])]
+    unused = [term.names[0] for term in glossary if not term.is_in(text)]
     if unused:
         print(f"KHÔNG CÓ TRONG SÁCH, xem lại chính tả: {', '.join(unused)}")
 

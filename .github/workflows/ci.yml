@@ -63,16 +63,15 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import sys
           from nori import model, run
 
-          def fake(model, system, user, temperature, max_tokens, timeout, json_mode=False,
-                   provider="openrouter", openrouter_delay=0.0, deepseek_delay=0.0):
+          def fake(backend, system, user, **options):
               if user.startswith("SOURCE:"):
-                  return '{"errors": []}'          # QA reports no findings
-              items = json.loads(user)["b"]
-              return json.dumps({"t": ["[VI] " + s for s in items]})
+                  return '{"errors": []}'          # the review reports nothing
+              return json.dumps({"t": ["[VI] " + block for block in json.loads(user)["b"]]})
 
-          model.translate = fake
-          run.main(["sample_en.epub", "--out", "translated.epub"])
+          model.ask = fake
+          sys.exit(run.main(["sample_en.epub", "--out", "translated.epub"]))
           PY
           java -jar /tmp/epubcheck-5.1.0/epubcheck.jar translated.epub

@@ -1,186 +1,142 @@
-"""glossary.txt, cast.txt and instructions.txt."""
+"""glossary.txt, cast.txt and instructions.txt, found beside the book."""
 from __future__ import annotations
 
-import os
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 
-from nori.markup import _CJK_RE
+from nori.markup import CJK_RE
 
-GLOSSARY_POLICIES = ("hard_locked", "preferred", "forbidden", "context_dependent")
+GLOSSARY_POLICIES = {
+    "hard_locked": "=> {} (hard_locked: use exactly)",
+    "preferred": "=> {} (preferred; keep consistent)",
+    "context_dependent": "=> {} (context_dependent; follow the scene)",
+    "forbidden": ": DO NOT render as {} (forbidden)",
+}
+_RANGE_RE = re.compile(r"^@(pov\s+)?ch(\d+)(?:-(\d+)|(\+))?[:\s]\s*(.+)$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Term:
+    names: tuple  # as written in the source, main one first
+    target: str
+    policy: str = "hard_locked"
+
+    def is_in(self, text: str) -> bool:
+        return any(term_in_text(name, text) for name in self.names)
+
+    @property
+    def variants(self) -> list:
+        return [v.strip() for v in self.target.split("|") if v.strip()]
+
+
+@dataclass
+class Cast:
+    always: list = field(default_factory=list)
+    ranges: list = field(default_factory=list)  # (first chapter, last chapter, rule)
+
+    @property
+    def static(self) -> str:
+        return "\n".join(self.always)
+
+    def chapter_rules(self, number: int) -> str:
+        return "\n".join(rule for first, last, rule in self.ranges if first <= number <= last)
+
+    def full(self, number: int) -> str:
+        return "\n".join(filter(None, (self.static, self.chapter_rules(number))))
+
+
+@dataclass
+class Support:
+    glossary: list = field(default_factory=list)
+    cast: Cast = field(default_factory=Cast)
+    instructions: str = ""
+    glossary_text: str = ""
+    files: list = field(default_factory=list)
+
+
+def clean_lines(text: str) -> list:
+    """(line number, line) without blank lines and '#' comments."""
+    return [(n, line.rstrip()) for n, line in enumerate(text.splitlines(), 1)
+            if line.strip() and not line.lstrip().startswith("#")]
 
 
 def parse_glossary(text: str) -> list:
-    """Parse 'source[|alias...]<TAB>target[<TAB>policy]' lines.
-
-    The third column defaults to hard_locked so existing two-column glossaries
-    keep their exact-translation behavior. For forbidden entries the target
-    column lists renderings that must not be used.
-    """
-    entries = []
-    for raw in (text or "").splitlines():
-        line = raw.rstrip("\r\n")
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        parts = line.split("\t")
-        if len(parts) < 2:
-            continue
-        terms = [" ".join(t.split()) for t in parts[0].split("|")]
-        terms = [t for t in terms if t]
-        target = " ".join(parts[1].split())
-        policy = parts[2].strip().lower() if len(parts) > 2 and parts[2].strip() else "hard_locked"
-        if policy not in GLOSSARY_POLICIES:
-            policy = "hard_locked"
-        if not terms or not target:
-            continue
-        entries.append({"terms": terms, "source": terms[0], "target": target, "policy": policy})
-    return entries
-
-
-def format_glossary_entries(entries: list) -> str:
-    lines = []
-    for e in entries:
-        names = e["terms"][0]
-        if len(e["terms"]) > 1:
-            names += " (also: " + ", ".join(e["terms"][1:]) + ")"
-        if e["policy"] == "forbidden":
-            bad = e["target"].replace("|", " / ")
-            lines.append(f"- {names}: DO NOT render as {bad} (forbidden)")
-        elif e["policy"] == "preferred":
-            lines.append(f"- {names} => {e['target']} (preferred; keep consistent)")
-        elif e["policy"] == "context_dependent":
-            lines.append(f"- {names} => {e['target']} (context_dependent; follow the scene)")
+    """Lines 'term[|alias...]<TAB>target[<TAB>policy]'; ValueError names every line that is not one."""
+    terms, problems = [], []
+    for number, line in clean_lines(text):
+        source, *rest = [" ".join(part.split()) for part in line.split("\t")]
+        names = tuple(name.strip() for name in source.split("|") if name.strip())
+        target, policy = [*rest, "", ""][:2]
+        policy = policy.lower() or "hard_locked"
+        if not names or not target:
+            problems.append(f"dòng {number}: cần 'từ gốc<TAB>bản dịch'")
+        elif policy not in GLOSSARY_POLICIES:
+            problems.append(f"dòng {number}: không có loại {policy!r}, dùng {', '.join(GLOSSARY_POLICIES)}")
         else:
-            lines.append(f"- {names} => {e['target']} (hard_locked: use exactly)")
-    return "\n".join(lines)
+            terms.append(Term(names, target, policy))
+    if problems:
+        raise ValueError("glossary: " + "; ".join(problems))
+    return terms
 
 
-def _term_in_text(term: str, text: str) -> bool:
-    term = " ".join(str(term or "").split())
-    if not term or not text:
-        return False
-    if _CJK_RE.search(term) or len(term) < 2 or not re.search(r"\w", term):
+def parse_cast(text: str) -> Cast:
+    """'@chN', '@chN-M', '@chN+' and '@pov chN:' lines hold for those spine numbers, other lines for the whole book."""
+    cast, problems = Cast(), []
+    for number, line in clean_lines(text):
+        if not line.lstrip().startswith("@"):
+            cast.always.append(line)
+        elif m := _RANGE_RE.match(line.strip()):
+            first = int(m[2])
+            last = int(m[3]) if m[3] else 999999 if m[4] else first
+            cast.ranges.append((first, last, f"POV nhân vật: {m[5]}" if m[1] else m[5]))
+        else:
+            # Sent to every chapter it would leak what the range was meant to hide.
+            problems.append(f"dòng {number}: không đọc được khoảng chương, viết @ch5, @ch5-7 hoặc @ch5+")
+    if problems:
+        raise ValueError("cast: " + "; ".join(problems))
+    return cast
+
+
+def load_support(book: Path) -> Support:
+    """'<book>.<kind>.txt' wins over '<kind>.txt'; a missing file is fine."""
+    texts, files = {}, []
+    for kind in ("glossary", "cast", "instructions"):
+        found = [p for p in (book.with_name(f"{book.stem}.{kind}.txt"), book.with_name(f"{kind}.txt")) if p.is_file()]
+        texts[kind] = found[0].read_text(encoding="utf-8") if found else ""
+        files += found[:1]
+    def cleaned(kind):
+        return "".join(line + "\n" for _, line in clean_lines(texts[kind]))
+    return Support(parse_glossary(texts["glossary"]), parse_cast(texts["cast"]), cleaned("instructions"),
+                   cleaned("glossary"), files)
+
+
+def term_in_text(term: str, text: str) -> bool:
+    """Whole word, any case; CJK has no word boundaries, so a substring counts."""
+    if CJK_RE.search(term) or len(term) < 2 or not re.search(r"\w", term):
         return term.casefold() in text.casefold()
-    pat = r"(?<!\w)" + re.escape(term) + r"(?!\w)"
-    return re.search(pat, text, re.IGNORECASE) is not None
+    return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text, re.IGNORECASE) is not None
 
 
-def glossary_for_chunk(entries: list, text: str) -> list:
-    return [e for e in entries
-            if any(_term_in_text(t, text) for t in e.get("terms", []))]
-
-
-def parse_cast(text: str) -> tuple[list, list, list]:
-    """Split cast file into (always-lines, phase-lines, pov-lines).
-
-    Phase lines start with '@chRANGE' where RANGE is N, N-M or N+ (1-based
-    chapter in spine order); they apply only to chapters in range.
-    POV lines start with '@pov chRANGE: CharName (pronoun notes)'.
-    """
-    always, phases, povs = [], [], []
-    for line in text.splitlines():
-        line = line.rstrip()
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        m_pov = re.match(r"^@pov\s+ch(\d+)(?:-(\d+))?(\+)?[:\s]+(.+)$", line.strip(), re.IGNORECASE)
-        if m_pov:
-            start = int(m_pov.group(1))
-            end = int(m_pov.group(2)) if m_pov.group(2) else (999999 if m_pov.group(3) else start)
-            povs.append((start, end, m_pov.group(4).strip()))
-            continue
-        m = re.match(r"^@ch(\d+)(?:-(\d+))?(\+)?\s*(.+)$", line.strip())
-        if m:
-            start = int(m.group(1))
-            end = int(m.group(2)) if m.group(2) else (999999 if m.group(3) else start)
-            phases.append((start, end, m.group(4)))
-        else:
-            always.append(line)
-    return always, phases, povs
-
-
-def cast_for_chapter(always: list, phases: list, chapter_no: int, povs: list | None = None) -> tuple[str, str]:
-    """Return (full_cast_text, dialogue_hint) for a 1-based chapter.
-
-    The hint carries the address rules for EVERY character (always lines)
-    plus the phase lines and active @pov for this chapter; it is inserted right
-    before each dialogue block so even small models follow it.
-    """
-    lines = list(always)
-    hints = list(always)
-    for start, end, text in phases:
-        if start <= chapter_no <= end:
-            lines.append(text)
-            hints.append(text)
-    if povs:
-        for start, end, pov_text in povs:
-            if start <= chapter_no <= end:
-                pov_line = f"POV nhân vật: {pov_text}"
-                lines.append(pov_line)
-                hints.append(pov_line)
-    full = "\n".join(lines) + ("\n" if lines else "")
-    # One rule per line so _hint_for_chunk can keep only the characters present.
-    hint = "\n".join(hints)
-    return full, hint
-
-
-def cast_dynamic_for_chapter(phases: list, povs: list | None, chapter_no: int) -> str:
-    """Chapter-scoped cast/POV rules; kept out of the static system prompt."""
+def glossary_notes(terms: list, text: str) -> str:
+    """Prompt lines for the terms that occur in `text`."""
     lines = []
-    for start, end, text in phases:
-        if start <= chapter_no <= end:
-            lines.append(text)
-    for start, end, pov_text in (povs or []):
-        if start <= chapter_no <= end:
-            lines.append(f"POV nhân vật: {pov_text}")
+    for term in terms:
+        if term.is_in(text):
+            names = term.names[0] + (f" (also: {', '.join(term.names[1:])})" if len(term.names) > 1 else "")
+            target = " / ".join(term.target.split("|")) if term.policy == "forbidden" else term.target
+            note = GLOSSARY_POLICIES[term.policy].format(target)
+            lines.append(f"- {names}{'' if note.startswith(':') else ' '}{note}")
     return "\n".join(lines)
 
 
-def _hint_for_chunk(cast_hint: str, chunk_text: str) -> str:
-    """Keep the 'Name<TAB>rule' lines whose name occurs in the chunk, plus every
-    line without a name column (phase/POV rules). The hint is repeated before
-    each dialogue block and is not prompt-cached, so a full cast there costs
-    more input than the chunk itself.
+def cast_hint(rules: str, chunk_text: str) -> str:
+    """The rules worth repeating beside dialogue: characters named in the chunk, and lines without a name.
 
-    ponytail: tên cast so khớp nguyên văn, nên tên roman trên nguồn JA/ZH không
-    bao giờ khớp và cả cast được giữ -> thêm alias chữ gốc vào format cast nếu
-    chi phí đó đáng kể.
+    shortcut: names are matched as written, so a roman name never matches a Japanese or
+    Chinese source and the whole cast is kept; add source spellings to the cast if that costs too much.
     """
-    lines = [ln for ln in cast_hint.split("\n") if ln.strip()]
-    hit = [ln for ln in lines if "\t" in ln and any(
-        len(tok) >= 3 and tok in chunk_text for tok in ln.split("\t", 1)[0].split())]
-    kept = [ln for ln in lines if "\t" not in ln or ln in hit] if hit else lines
-    return " ".join(kept)
-
-
-SIDECAR_KINDS = ("cast", "glossary", "instructions")
-
-
-def resolve_sidecar(kind: str, input_path: str, explicit: str | None) -> str | None:
-    """Find the support file for `kind` without making the user repeat flags.
-
-    Explicit flag wins, then `<volume>.<kind>.txt`, then `<kind>.txt` beside the
-    input EPUB — so a series keeps its cast/glossary next to the books and every
-    run picks them up. Returns None when nothing matches (all three are
-    optional; a book without them still translates).
-    """
-    if explicit:
-        return explicit
-    if not input_path:
-        return None
-    folder = os.path.dirname(os.path.abspath(input_path))
-    stem = os.path.splitext(os.path.basename(input_path))[0]
-    for name in (f"{stem}.{kind}.txt", f"{kind}.txt"):
-        path = os.path.join(folder, name)
-        if os.path.isfile(path):
-            return path
-    return None
-
-
-def load_sidecars(args) -> None:
-    """Fill --cast/--glossary/--instructions from files next to the input EPUB."""
-    for kind in SIDECAR_KINDS:
-        current = getattr(args, kind, None)
-        found = resolve_sidecar(kind, getattr(args, "input", None), current)
-        if found and found != current:
-            setattr(args, kind, found)
-            folder = os.path.dirname(os.path.abspath(args.input)) if args.input else ""
-            print(f"[sidecar] {kind}: {os.path.relpath(found, folder) if folder else found}")
+    lines = [line for line in rules.split("\n") if line.strip()]
+    named = [line for line in lines if "\t" in line and any(
+        len(word) >= 3 and word in chunk_text for word in line.split("\t", 1)[0].split())]
+    return " ".join(line for line in lines if not named or "\t" not in line or line in named)

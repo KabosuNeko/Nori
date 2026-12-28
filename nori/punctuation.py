@@ -5,13 +5,14 @@
 Chỉ đổi kiểu ngoặc kép, dấu lửng và khoảng trắng quanh dấu câu. Không thêm dấu ngoặc
 bị thiếu: các đoạn đó được liệt kê để hỏi. Chạy lại không đổi gì thêm.
 """
+import argparse
 import collections
 import re
-import sys
 from pathlib import Path
 
 from bs4 import BeautifulSoup, NavigableString
 
+from nori.epub import HTML_ENDINGS
 from nori.markup import restore_svg_case
 
 BLOCKS = ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "dt", "dd", "blockquote", "figcaption", "div")
@@ -176,10 +177,13 @@ def fix_page(markup: str) -> tuple:
 
 
 def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    parser = argparse.ArgumentParser(prog="nori punctuation", description=__doc__.splitlines()[0])
+    parser.add_argument("work", type=Path, help="thư mục work/ của sách")
+    work = parser.parse_args(argv).work
+    if not work.is_dir():
+        parser.error(f"không có thư mục {work}")
     counts, unpaired = collections.Counter(), []
-    pages = sorted(p for p in Path(argv[0]).rglob("*") if p.suffix.lower() in (".xhtml", ".html", ".htm"))
-    for path in pages:
+    for path in sorted(p for p in work.rglob("*") if p.name.lower().endswith(HTML_ENDINGS)):
         old = path.read_text(encoding="utf-8")
         new, page_counts, page_unpaired = fix_page(old)
         counts += page_counts
