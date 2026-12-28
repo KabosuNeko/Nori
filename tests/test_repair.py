@@ -338,5 +338,85 @@ class TestReport(RepairCase):
         self.assertIsNone(repair.image_size(b"rac"))
 
 
+class TestCompare(RepairCase):
+    def compare(self, before, after, before_kw=None, after_kw=None):
+        make_epub(self.src, before, **(before_kw or {}))
+        make_epub(self.out, after, **(after_kw or {}))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = repair.main(["--compare", self.src, self.out])
+        return code, buf.getvalue()
+
+    def test_layout_changes_still_match(self):
+        before = {"a.html": page('<div class="x">Chương 1</div><p>Một câu.“Hai” <i>ba</i></p><p>bốn</p>')}
+        after = {"c1.xhtml": page("<h1>Chương 1</h1>\n<p>Một câu.</p>\n<p>“Hai” <em>ba</em></p>"),
+                 "c2.xhtml": page("<p>bốn</p>")}
+        code, text = self.compare(before, after)
+        self.assertEqual(code, 0, text)
+        self.assertIn("KHỚP", text)
+
+    def test_text_differences_show_page_and_both_sides(self):
+        before = {"a.htm": page("<p>Câu đầu. Tôi đi học. Câu cuối.</p>")}
+        for changed, shown in (("Câu đầu. Tôi về nhà. Câu cuối.", "Tôi về nhà."), ("Câu đầu. Câu cuối.", "Tôi đi học."),
+                               ("Câu đầu. Tôi đi học. Thêm. Câu cuối.", "Thêm.")):
+            with self.subTest(changed):
+                code, text = self.compare(before, {"b.xhtml": page(f"<p>{changed}</p>")})
+                self.assertEqual(code, 1)
+                self.assertIn("LỆCH", text)
+                self.assertIn(shown, text)
+                self.assertIn("a.htm", text)
+
+    def test_difference_late_in_a_long_sentence_is_visible(self):
+        long = "từ " * 200
+        code, text = self.compare({"a.xhtml": page(f"<p>{long}cũ xong.</p>")},
+                                  {"a.xhtml": page(f"<p>{long}mới xong.</p>")})
+        self.assertEqual(code, 1)
+        self.assertIn("cũ xong.", text)
+        self.assertIn("mới xong.", text)
+        code, text = self.compare({"a.xhtml": page("<p>Web rác Chương một. Hết.</p>")},
+                                  {"a.xhtml": page("<p>Chương một. Hết.</p>")})
+        self.assertIn("chữ bị mất: 1", text)
+
+    def test_glued_or_split_words_do_not_match(self):
+        for a, b in (("một hai", "mộthai"), ("một", "m ột"), ("một</p><p>hai", "mộthai")):
+            with self.subTest(b):
+                code, text = self.compare({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
+                self.assertEqual(code, 1)
+                self.assertIn("khoảng trắng", text)
+
+    def test_reordered_spine_does_not_match(self):
+        docs = {"a.xhtml": page("<p>Một.</p>"), "b.xhtml": page("<p>Hai.</p>")}
+        self.assertEqual(self.compare(docs, docs, after_kw={"spine": ["b.xhtml", "a.xhtml"]})[0], 1)
+
+    def test_nav_list_is_not_prose(self):
+        nav = {"nav.xhtml": page("<nav><ol><li>Một</li></ol></nav>")}
+        docs = {"a.xhtml": page("<p>Một.</p>")}
+        self.assertEqual(self.compare(docs, {**nav, **docs})[0], 0)
+
+    def test_no_text_is_an_error_not_a_match(self):
+        docs = {"a.html": page("")}
+        code, text = self.compare(docs, docs)
+        self.assertEqual(code, 1)
+        self.assertIn("không đọc được chữ", text)
+
+    def test_images_match_by_content_not_name(self):
+        def docs(src):
+            return {"a.xhtml": page(f'<p>x</p><img src="{src}" alt=""/>')}
+        old = {"extra": {"OEBPS/i.png": PNG, "OEBPS/j.png": PNG}}
+        cases = ((docs("k%201.png"), {"OEBPS/k 1.png": PNG}, 0),
+                 (docs("k.png"), {"OEBPS/k.png": PNG + b"1"}, 1),
+                 ({"a.xhtml": page("<p>x</p>")}, {"OEBPS/i.png": PNG}, 1),
+                 (docs("i.png"), {"OEBPS/i.png": PNG, "OEBPS/moi.png": PNG + b"1"}, 1))
+        for after, extra, expected in cases:
+            with self.subTest(extra):
+                code, text = self.compare(docs("i.png"), after, old, {"extra": extra})
+                self.assertEqual(code, expected, text)
+
+    def test_compare_excludes_the_other_modes(self):
+        for argv in ([], ["--compare", "a", "b", "c.epub"], ["--compare", "a", "b", "--apply", "--out", "c"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                repair.main(argv)
+
+
 if __name__ == "__main__":
     unittest.main()

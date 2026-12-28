@@ -644,14 +644,19 @@ Script này chỉ trích text + đóng gói, không gọi model, không dịch.
 
 Chi tiết cho contributors: [AGENTS.md](AGENTS.md).
 
-## Công cụ phụ: `repair.py` (báo cáo và sửa EPUB)
+## Công cụ phụ: `repair.py` (kiểm tra EPUB)
 
-Không gọi LLM hay mạng, không sửa chữ và ảnh. Chưa xử lý CSS và font.
+Không gọi LLM hay mạng, không sửa chữ, ảnh, CSS và font.
 
 ```bash
 python repair.py sach.epub                          # chỉ báo cáo, không ghi file
 python repair.py sach.epub --apply --out moi.epub   # sửa lỗi đóng gói
+python repair.py --compare truoc.epub sau.epub      # so chữ và ảnh, lệch thì mã lỗi 1
 ```
 
 `--apply` từ chối ghi đè. Chữ, cấu trúc trang hoặc ảnh lệch so với bản gốc thì
 báo lỗi và không ghi file. Công cụ không tự chạy EPUBCheck.
+
+`--compare` bỏ qua khác biệt về bố cục: tách hoặc gộp đoạn, trang, đổi tên file,
+danh sách trong `<nav>`. Nó báo chữ mất, thêm, đổi, dính hoặc tách chữ, và ảnh
+mất, đổi, thêm hoặc không còn hiện trên trang.
