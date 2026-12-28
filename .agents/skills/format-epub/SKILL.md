@@ -5,9 +5,8 @@ description: Format, làm đẹp hoặc sửa bố cục một EPUB tiếng Vi�
 
 # Format EPUB
 
-Làm trọn việc rồi mới báo. Không dừng giữa chừng để hỏi, trừ khi mục "Khi nào dừng" cho phép. Kho có
-`books/Epub/AGENTS.md` thì luật ở đây thay cho "Hỏi trước, sửa sau" trong đó, vì mọi thay đổi chỉ nằm
-trên bản mới.
+Làm trọn việc rồi mới báo. Không dừng giữa chừng để hỏi, trừ khi mục "Khi nào dừng" cho phép: mọi
+thay đổi chỉ nằm trên bản mới. Thư mục và nhật ký của kho: `books/Epub/AGENTS.md`, nếu có.
 
 ## Ranh giới
 
