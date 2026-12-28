@@ -20,7 +20,7 @@ from nori.files import read_json, write_json, write_text
 class RunCase(BookCase):
     def setUp(self):
         super().setUp()
-        self.book, self.out, self.cache = self.dir / "goc.epub", self.dir / "v.epub", self.dir / "goc_vi_cache"
+        self.book, self.out, self.cache = self.dir / "source.epub", self.dir / "v.epub", self.dir / "source_vi_cache"
 
     def translate(self, *flags, fake=None, book=None):
         self.fake = fake or FakeModel()
@@ -81,8 +81,8 @@ class TestInputsAreNeverOverwritten(RunCase):
         (self.dir / "link.epub").symlink_to(self.book)
         os.link(self.book, self.dir / "hard.epub")
         (self.dir / "folder").symlink_to(self.dir)
-        for out in (self.book, self.dir / "link.epub", self.dir / "hard.epub", self.dir / "folder" / "goc.epub",
-                    os.path.relpath(self.book), f"{self.dir}/folder/../{self.dir.name}/goc.epub"):
+        for out in (self.book, self.dir / "link.epub", self.dir / "hard.epub", self.dir / "folder" / "source.epub",
+                    os.path.relpath(self.book), f"{self.dir}/folder/../{self.dir.name}/source.epub"):
             for flags in ((), ("--dry-run",)):
                 with self.subTest(out=out, flags=flags):
                     self.out = out
@@ -97,7 +97,7 @@ class TestInputsAreNeverOverwritten(RunCase):
         self.assertEqual(self.out.read_text(encoding="utf-8"), "night\tđêm\n")
 
     def test_pack_refuses_when_the_result_is_the_original(self):
-        (self.dir / "sau.epub").symlink_to("goc.epub")
+        (self.dir / "formatted.epub").symlink_to("source.epub")
         with zipfile.ZipFile(self.book) as z:
             z.extractall(self.dir / "work")
         done = subprocess.run([sys.executable, "-m", "nori", "pack", self.dir], capture_output=True, text=True)
@@ -227,7 +227,7 @@ class TestExitCodes(RunCase):
         with mock.patch.dict(model.KEYS, openrouter=["sk-or-secret"]):
             self.translate()
         manifest = read_json(self.cache / "manifest.json")
-        self.assertEqual((manifest["input"], manifest["chapters"], manifest["translated"]), ("goc.epub", 2, 2))
+        self.assertEqual((manifest["input"], manifest["chapters"], manifest["translated"]), ("source.epub", 2, 2))
         self.assertNotIn("sk-or", json.dumps(manifest))
 
 

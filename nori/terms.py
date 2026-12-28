@@ -13,7 +13,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from nori.epub import normalize_encoding, read_epub
-from nori.support import load_support
+from nori.support import load_support, term_pattern
 
 MIN_COUNT = 5
 SHOWN = 30
@@ -30,8 +30,8 @@ CJK_TERM = re.compile(r"[\u30a1-\u30fa\u30fc]{3,}|[\u4e00-\u9fff]{2,6}")
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori terms", description=__doc__.splitlines()[0])
-    parser.add_argument("folder", type=Path, help="books/<tên>, có goc.epub")
-    source = parser.parse_args(argv).folder / "goc.epub"
+    parser.add_argument("folder", type=Path, help="books/<tên>, có source.epub")
+    source = parser.parse_args(argv).folder / "source.epub"
     try:
         book = read_epub(source)
         normalize_encoding(book)
@@ -55,7 +55,7 @@ def main(argv=None) -> int:
     # What a term already covers is not counted again for the words inside it.
     bare = text
     for term in terms:
-        bare = re.sub(rf"(?<!\w){re.escape(term)}(?:s|es)?(?!\w)", " | ", bare, flags=re.IGNORECASE)
+        bare = re.sub(rf"(?<!\w){term_pattern(term)}(?:s|es)?(?!\w)", " | ", bare, flags=re.IGNORECASE)
 
     roots = collections.defaultdict(list)
     for term in terms:

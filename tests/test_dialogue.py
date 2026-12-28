@@ -43,8 +43,8 @@ class TestDialogue(BookCase):
     def show(self, source, translation, *chapters):
         folder = self.dir / "sach"
         folder.mkdir(exist_ok=True)
-        make_book(folder / "goc.epub", {"chap1": page(source)})
-        write_text(folder / "goc_vi_cache" / "OEBPS__chap1.xhtml.html", page(translation))
+        make_book(folder / "source.epub", {"chap1": page(source)})
+        write_text(folder / "source_vi_cache" / "OEBPS__chap1.xhtml.html", page(translation))
         self.code, out, self.err = self.run_command(dialogue.main, folder, *(chapters or ["1"]))
         return out
 

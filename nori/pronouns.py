@@ -1,8 +1,8 @@
 """Đổi đại từ trong lời thoại của một file cache, chặn mọi thay đổi khác.
 
-    python -m nori pronouns <cache.html> <sua.tsv>
+    python -m nori pronouns <cache.html> <fixes.tsv>
 
-sua.tsv: mỗi dòng `cụm cũ<TAB>cụm mới`, chép đúng từ file .html (kể cả thẻ), cụm cũ chỉ
+fixes.tsv: mỗi dòng `cụm cũ<TAB>cụm mới`, chép đúng từ file .html (kể cả thẻ), cụm cũ chỉ
 xuất hiện một lần. Chữ ngoài ngoặc kép, thẻ, hoặc từ không phải đại từ mà bị đổi thì báo lỗi
 và file giữ y nguyên, kể cả các dòng đúng.
 """
@@ -98,8 +98,8 @@ def problem(before: str, after: str) -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori pronouns", description=__doc__.splitlines()[0])
-    parser.add_argument("cache", type=Path, metavar="chuong.html", help="file .html trong goc_vi_cache")
-    parser.add_argument("fixes", type=Path, metavar="sua.tsv", help="mỗi dòng: cụm cũ<TAB>cụm mới")
+    parser.add_argument("cache", type=Path, metavar="chapter.html", help="file .html trong source_vi_cache")
+    parser.add_argument("fixes", type=Path, metavar="fixes.tsv", help="mỗi dòng: cụm cũ<TAB>cụm mới")
     args = parser.parse_args(argv)
     cache, fixes = args.cache, args.fixes
     original = html = cache.read_text(encoding="utf-8")

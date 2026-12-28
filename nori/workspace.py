@@ -19,14 +19,14 @@ from nori.run import CONFIG_NAMES, open_job
 from nori.translate import Job
 
 # What no file can show, written down the moment it happens: time<TAB>name<TAB>note.
-MARKS_FILE = "moc.tsv"
+MARKS_FILE = "marks.tsv"
 MARKS = {
     "approved": "chủ sách đã duyệt glossary, xưng hô và chương thử",
     "reviewed": "đã đối chiếu báo cáo QA và lint với bản gốc",
     "seen": "đã tự mở xem từng ảnh chụp trang",
 }
-CACHE = "goc_vi_cache"
-ADDRESS_FILE = "xung-ho.md"  # one table row per checked chapter: |number|speech|mistakes|
+CACHE = "source_vi_cache"
+ADDRESS_FILE = "address.md"  # one table row per checked chapter: |number|speech|mistakes|
 SUPPORT = ("glossary.txt", "cast.txt", "instructions.txt")
 
 
@@ -57,7 +57,7 @@ def mark(argv=None) -> int:
 
 
 def open_folder(folder: Path) -> Job:
-    return open_job(folder / "goc.epub", Backend(), None, folder / CACHE)
+    return open_job(folder / "source.epub", Backend(), None, folder / CACHE)
 
 
 def retranslate(argv=None) -> int:
@@ -94,7 +94,7 @@ def pick(spine: list, text: str) -> list:
 
 
 def text(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="nori text", description="Tách chữ bản gốc ra goc-txt/, mỗi mục spine một file "
+    parser = argparse.ArgumentParser(prog="nori text", description="Tách chữ bản gốc ra source-txt/, mỗi mục spine một file "
                                      "đánh số như @ch trong cast.txt.")
     parser.add_argument("folder", type=Path, help="books/<tên>")
     folder = parser.parse_args(argv).folder
@@ -104,14 +104,14 @@ def text(argv=None) -> int:
         parser.error(str(e))
     for doc in job.configs:
         content = parse_page(job.source(doc))[0].get_text("\n", strip=True)
-        path = folder / "goc-txt" / f"{job.number(doc):03}.txt"
+        path = folder / "source-txt" / f"{job.number(doc):03}.txt"
         write_text(path, content + "\n")
         print(f"{path}  {doc}  {len(content.split())} từ")
     return 0
 
 
 def address_checked(folder: Path) -> set:
-    """Numbers of the chapters that have a row in xung-ho.md."""
+    """Numbers of the chapters that have a row in address.md."""
     path = folder / ADDRESS_FILE
     rows = path.read_text(encoding="utf-8") if path.exists() else ""
     return {int(number) for number in re.findall(r"^\|\s*(\d+)\s*\|", rows, re.MULTILINE)}
@@ -124,14 +124,14 @@ def status(argv=None) -> int:
     try:
         job = open_folder(folder)
     except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
-        source = folder / "goc.epub"
+        source = folder / "source.epub"
         print(f"LỖI: {e}\nBước kế: " + (f".venv/bin/python -m nori repair {source}" if source.exists()
                                        else f"chép sách thành {source}"), file=sys.stderr)
         return 1
     print(f"{job.book['title'] or folder.name}: nguồn {job.src}, {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ")
     steps = [original_step(folder)]
     # Many Vietnamese books say "en", so files decide, not the language.
-    if any((folder / name).exists() for name in (CACHE, "ban-dich.epub", "boi-canh.md", *SUPPORT)):
+    if any((folder / name).exists() for name in (CACHE, "translated.epub", "context.md", *SUPPORT)):
         steps += translation_steps(folder, job)
     if (folder / "work").is_dir() or len(steps) == 1 and job.src == "vi":
         steps += format_steps(folder)
@@ -151,12 +151,12 @@ def status(argv=None) -> int:
 
 
 def original_step(folder: Path) -> tuple:
-    recorded = folder / "goc.sha256"
+    recorded = folder / "source.sha256"
     name = "bản gốc nguyên vẹn"
     if not recorded.exists():
-        return name, "chưa có goc.sha256", f"ghi sha256sum của file nguồn và goc.epub vào {recorded}"
-    if sha256((folder / "goc.epub").read_bytes()) not in recorded.read_text(encoding="utf-8"):
-        return name, "goc.epub khác mã đã ghi", "dừng và báo: bản gốc đã bị đổi"
+        return name, "chưa có source.sha256", f"ghi sha256sum của file nguồn và source.epub vào {recorded}"
+    if sha256((folder / "source.epub").read_bytes()) not in recorded.read_text(encoding="utf-8"):
+        return name, "source.epub khác mã đã ghi", "dừng và báo: bản gốc đã bị đổi"
     return name, "", ""
 
 
@@ -164,7 +164,7 @@ def translation_steps(folder: Path, job: Job) -> list:
     done = marks(folder)
     cached = {doc: chapter_file(job.cache_dir, doc, PAGE).stat().st_mtime for doc in job.configs
               if read_chapter(job.cache_dir, doc) is not None}
-    missing_files = [name for name in ("boi-canh.md", *SUPPORT) if not (folder / name).exists()]
+    missing_files = [name for name in ("context.md", *SUPPORT) if not (folder / name).exists()]
     approved, note = done.get("approved", (0, ""))
     edited = [name for name in SUPPORT if approved and (folder / name).exists() and (folder / name).stat().st_mtime > approved]
     missing = [job.number(doc) for doc in job.configs if doc not in cached]
@@ -177,7 +177,7 @@ def translation_steps(folder: Path, job: Job) -> list:
     newest_report = max((path.stat().st_mtime for doc in cached
                          if (path := chapter_file(job.cache_dir, doc, REVIEW)).exists()), default=0)
     checked = done.get("reviewed", (0, ""))[0]
-    result = folder / "ban-dich.epub"
+    result = folder / "translated.epub"
     stale = result.exists() and max(cached.values(), default=0) > result.stat().st_mtime
 
     print_cache(job)
@@ -195,20 +195,20 @@ def translation_steps(folder: Path, job: Job) -> list:
         (f"đối chiếu báo cáo ({count} QA HIGH, {lint} lint HIGH)", "" if checked > newest_report and not missing else
          "báo cáo mới hơn mốc reviewed" if checked else "chưa có mốc reviewed",
          f"bước 7; xong thì chạy: .venv/bin/python -m nori mark {folder} reviewed"),
-        ("ban-dich.epub mới nhất", "chưa có" if not result.exists() else "cache mới hơn file này" if stale else "",
+        ("translated.epub mới nhất", "chưa có" if not result.exists() else "cache mới hơn file này" if stale else "",
          "chạy lại lệnh dịch ở bước 6 để dựng lại từ cache"),
         ("format", "" if folder.with_name(folder.name + "-format").is_dir() else f"chưa có {folder.name}-format/", "bước 8"),
     ]
 
 
 def format_steps(folder: Path) -> list:
-    work, result = folder / "work", folder / "sau.epub"
-    checked = read_json(folder / "kiem-tra.json") or {}
+    work, result = folder / "work", folder / "formatted.epub"
+    checked = read_json(folder / "check.json") or {}
     if not work.is_dir():
         return [("giải nén ra work/", "chưa có", "bước 2 của skill format-epub")]
     newest = max((path.stat().st_mtime for path in work.rglob("*") if path.is_file()), default=0)
     if not result.exists() or checked.get("sau_sha256") != sha256(result.read_bytes()):
-        problem = "chưa chạy, hoặc sau.epub đã đổi từ lần kiểm tra cuối"
+        problem = "chưa chạy, hoặc formatted.epub đã đổi từ lần kiểm tra cuối"
     elif newest > result.stat().st_mtime:
         problem = "work/ sửa sau lần kiểm tra cuối"
     else:
@@ -217,7 +217,7 @@ def format_steps(folder: Path) -> list:
     return [
         ("đóng gói và kiểm tra", problem, f"sửa work/ rồi chạy: .venv/bin/python -m nori pack {folder} <trang>. Chỉ còn lệch chữ ở chỗ skill cho phép thì đi tiếp"),
         ("xem ảnh chụp trang", "" if seen else "chưa có mốc seen cho bản này",
-         f"mở từng ảnh trong {folder}/anh/, rồi chạy: .venv/bin/python -m nori mark {folder} seen"),
+         f"mở từng ảnh trong {folder}/screenshots/, rồi chạy: .venv/bin/python -m nori mark {folder} seen"),
     ]
 
 

@@ -27,12 +27,12 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu của sách. Mở ph
 `.venv/bin/python -m nori status books/<ten>` để biết đang ở đâu.
 
 1. **Chuẩn bị.** `git check-ignore -q books/x.html` phải thành công, nếu không
-   thì dừng. Tạo `books/<ten>/`, chép sách vào đó thành `goc.epub`, ghi
-   `sha256sum` của file nguồn và `goc.epub` vào `books/<ten>/goc.sha256`.
+   thì dừng. Tạo `books/<ten>/`, chép sách vào đó thành `source.epub`, ghi
+   `sha256sum` của file nguồn và `source.epub` vào `books/<ten>/source.sha256`.
    Tìm tên bộ trong `books/Epub/NHAT-KY-SUA*.md`, nếu có, để không làm lại việc cũ. Nguồn là
-   PDF thì `.venv/bin/python -m nori pdf sach.pdf -o books/<ten>/goc.epub` trước.
-2. **Khảo sát.** Chạy `.venv/bin/python -m nori repair books/<ten>/goc.epub` (chỉ báo cáo) và
-   `epubcheck books/<ten>/goc.epub`. Giải nén: `unzip -q books/<ten>/goc.epub -d books/<ten>/work`. Đọc OPF,
+   PDF thì `.venv/bin/python -m nori pdf sach.pdf -o books/<ten>/source.epub` trước.
+2. **Khảo sát.** Chạy `.venv/bin/python -m nori repair books/<ten>/source.epub` (chỉ báo cáo) và
+   `epubcheck books/<ten>/source.epub`. Giải nén: `unzip -q books/<ten>/source.epub -d books/<ten>/work`. Đọc OPF,
    CSS, mục lục và đầu, giữa, cuối của vài chương để hiểu cách sách đánh dấu
    tiêu đề, ngắt cảnh, thơ, thư, chú thích.
 3. **Đọc [layout-rules.md](layout-rules.md)**, rồi sửa trong `work/`. Dùng
@@ -53,13 +53,13 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu của sách. Mở ph
    `punctuation`. Lần hai mới bắt được ngoặc bị lật, khoảng trắng hay dấu lửng sai; chỗ lệch
    chỉ được là chữ web đúng mẫu hoặc phần đã duyệt. Đoạn nó báo không khớp cặp thì đưa vào
    câu hỏi cuối.
-5. **Ghi nhật ký** `books/<ten>/nhat-ky.md`: đã đổi gì, số chỗ chữ web đã xóa
+5. **Ghi nhật ký** `books/<ten>/changelog.md`: đã đổi gì, số chỗ chữ web đã xóa
    theo từng mẫu, số chỗ dấu câu từng loại, khoảng nghỉ đã giữ, phần chưa sửa.
 6. **Giao sách** theo mục "Xong".
 
 ## Vòng kiểm tra
 
-Một lệnh đóng gói `work/` thành `sau.epub` rồi so chữ và ảnh, đếm lỗi bố cục,
+Một lệnh đóng gói `work/` thành `formatted.epub` rồi so chữ và ảnh, đếm lỗi bố cục,
 chạy EPUBCheck, kiểm bản gốc và chụp trang cỡ Poke 6:
 
 ```bash
@@ -75,7 +75,7 @@ chụp giữa hoặc cuối chương.
 2. **Bố cục:** ngắt cảnh chưa căn giữa, đoạn trống, tiêu đề thiếu trong mục lục. Sửa. Chỗ nào
    giải thích được vì sao để vậy thì ghi vào nhật ký, rồi thêm `--accept-layout`.
 3. **EPUBCheck:** 0 fatal, 0 error, 0 warning.
-4. **Xem trang:** mở **từng** ảnh trong `books/<ten>/anh/` bằng công cụ đọc ảnh. Nhìn
+4. **Xem trang:** mở **từng** ảnh trong `books/<ten>/screenshots/` bằng công cụ đọc ảnh. Nhìn
    bốn mép: chữ hay đường gạch có chạy ra ngoài, ảnh và bìa có mất góc không. Rồi nhìn
    tiêu đề có ở giữa, khoảng cách có đều không. Trang bị báo "có thể tràn lề" thì phải
    giải thích được hoặc sửa. Xem xong thì `.venv/bin/python -m nori mark books/<ten> seen`. Model
@@ -96,14 +96,14 @@ gốc không đổi), chỗ lệch chữ nào còn lại cũng là phần đư�
 ảnh chụp.
 
 - **Còn điều cần hỏi:** hỏi một lần bằng bảng *vị trí / trước / sau / lý do*, để
-  sách ở `books/<ten>/sau.epub`. Được trả lời thì sửa và chạy lại vòng kiểm tra.
+  sách ở `books/<ten>/formatted.epub`. Được trả lời thì sửa và chạy lại vòng kiểm tra.
 - **Bản trích hay bản thử** (thiếu chương so với mục lục gốc, hoặc yêu cầu nói vậy): dừng ở
   `books/`, không giao. Không chắc thì hỏi.
 - **Không còn gì để hỏi:** chép vào `books/Epub/Light Novel/<Tên bộ>/<Tên bộ>
   - Tập NN.epub` (truyện một tập vào `Truyện lẻ/`), rồi nối nhật ký vào cuối file
   `NHAT-KY-SUA*.md` của bộ đó. Đích đã có file trùng tên thì hỏi, không ghi đè. Được đồng ý
-  thay thì chép bản cũ thành `books/<ten>/ban-cu.epub`, và đọc hết chỗ khác giữa hai bản:
-  `.venv/bin/python -m nori compare books/<ten>/ban-cu.epub books/<ten>/sau.epub`.
+  thay thì chép bản cũ thành `books/<ten>/previous.epub`, và đọc hết chỗ khác giữa hai bản:
+  `.venv/bin/python -m nori compare books/<ten>/previous.epub books/<ten>/formatted.epub`.
 
 Báo cáo cuối gồm: đã đổi gì, kết quả thật của từng phép kiểm tra, đường dẫn ảnh
 chụp, điều còn cần hỏi, điều chưa kiểm tra.

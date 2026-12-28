@@ -112,7 +112,7 @@ def show_chapter(number: int, source: list, translation: list, narration: bool) 
         lines = [f"## Chương {number}, phần {n}/{len(ranges)}, khối {first + 1}-{last}"]
         if len(source) != len(translation):
             lines.append(f"KHÔNG GHÉP ĐƯỢC với bản gốc: {len(source)} khối gốc, {len(translation)} khối dịch. "
-                         "Mở goc-txt/ để đối chiếu.")
+                         "Mở source-txt/ để đối chiếu.")
         lines += [items[i] for i in range(first, last) if i in items]
         if any(first <= i < last for i in slips):
             lines += ["Lời kể cần xem:", *(slips[i] for i in range(first, last) if i in slips)]

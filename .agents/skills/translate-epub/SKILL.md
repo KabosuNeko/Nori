@@ -25,25 +25,25 @@ Chạy ở gốc repo. `<ten>` là tên ngắn không dấu. `nori` dưới đâ
 tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ các bước dưới đây nhắc.
 
 1. **Chuẩn bị.** `git check-ignore -q books/x.html` phải thành công, nếu không thì dừng. Chép sách thành
-   `books/<ten>/goc.epub`, ghi `sha256sum` của file nguồn và `goc.epub` vào `books/<ten>/goc.sha256`.
+   `books/<ten>/source.epub`, ghi `sha256sum` của file nguồn và `source.epub` vào `books/<ten>/source.sha256`.
    Rồi thử sách và backend:
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/goc.epub --dry-run --out books/<ten>/dry.epub
+   .venv/bin/python -m nori translate books/<ten>/source.epub --dry-run --out books/<ten>/dry.epub
    ```
 
    ```bash
    .venv/bin/python -m nori translate --text "Hello world"
    ```
 
-   - Sách không đọc được: `nori repair books/<ten>/goc.epub` nói lỗi gì. Sửa trên bản chép rồi dùng bản đó
-     làm `goc.epub`, ghi lại mã; không sửa được thì dừng và báo.
+   - Sách không đọc được: `nori repair books/<ten>/source.epub` nói lỗi gì. Sửa trên bản chép rồi dùng bản đó
+     làm `source.epub`, ghi lại mã; không sửa được thì dừng và báo.
    - Backend lỗi hay hết tiền: dừng và báo, không tự đổi sang cái kia. Chỉ thêm `--provider deepseek` khi
      người dùng nói. Đã thêm cờ nào thì dùng cờ đó cho mọi lệnh sau.
    - So số chương với mục lục gốc (trang mục lục, `toc.ncx`, trang nhà xuất bản). Thiếu chương, không có phần
      kết, hay có bản dài hơn cùng tên thì đây là **bản trích**; không chắc thì đưa vào lần hỏi một.
-2. **Hiểu truyện.** Làm theo [read-the-book.md](read-the-book.md), ghi `books/<ten>/boi-canh.md`.
-3. **Soạn file hỗ trợ** `glossary.txt`, `cast.txt`, `instructions.txt` từ `boi-canh.md`, theo
+2. **Hiểu truyện.** Làm theo [read-the-book.md](read-the-book.md), ghi `books/<ten>/context.md`.
+3. **Soạn file hỗ trợ** `glossary.txt`, `cast.txt`, `instructions.txt` từ `context.md`, theo
    [support-files.md](support-files.md). Tập sau của một bộ thì bắt đầu từ file của tập trước. Trong `cast.txt`, người
    kể và từng nhân vật chính phải có luật cho lúc **nói một mình hoặc nghĩ trong đầu**. Rồi soi glossary:
 
@@ -56,17 +56,17 @@ tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ c
    phần này không phải dịch lại.
 
    ```bash
-   .venv/bin/python -m nori trial books/<ten>/goc.epub <N> books/<ten>/thu.epub
+   .venv/bin/python -m nori trial books/<ten>/source.epub <N> books/<ten>/trial.epub
    ```
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/thu.epub --cache-dir books/<ten>/goc_vi_cache --out books/<ten>/thu_vi.epub
+   .venv/bin/python -m nori translate books/<ten>/trial.epub --cache-dir books/<ten>/source_vi_cache --out books/<ten>/trial_vi.epub
    ```
 
    Tự đọc chương thử cạnh bản gốc. Một cặp nhân vật đổi cách xưng giữa chừng, lời thoại gán nhầm người, thuật
    ngữ dịch từng chữ thì sửa file hỗ trợ, `retranslate` (bước 5) rồi dịch thử lại.
 5. **Hỏi lần một.** Đưa glossary, bảng xưng hô, đường dẫn chương thử kèm vài đoạn gốc và dịch, và mọi điều
-   "chưa chắc" trong `boi-canh.md`. **Dừng chờ trả lời.** Áp dụng câu trả lời, chạy lại `nori terms`, rồi ghi mốc:
+   "chưa chắc" trong `context.md`. **Dừng chờ trả lời.** Áp dụng câu trả lời, chạy lại `nori terms`, rồi ghi mốc:
 
    ```bash
    .venv/bin/python -m nori mark books/<ten> approved "<chủ sách đổi gì>"
@@ -80,19 +80,19 @@ tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ c
 6. **Dịch cả cuốn.** Chạy nền. Đứt giữa chừng thì chạy lại đúng lệnh này, nó chỉ dịch chương thiếu.
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/goc.epub --parallel 4 --out books/<ten>/ban-dich.epub > books/<ten>/dich.log 2>&1
+   .venv/bin/python -m nori translate books/<ten>/source.epub --parallel 4 --out books/<ten>/translated.epub > books/<ten>/translate.log 2>&1
    ```
 
    Lệnh phải kết thúc với mã 0. Mã 1 thì cuối log ghi chương nào chưa dịch và vì sao.
 7. **Kiểm tra bản dịch** theo vòng lặp dưới đây.
-8. **Format.** Bản dịch đạt thì ghi lỗi chữ chờ hỏi vào `books/<ten>/loi-chu.md` và chuyển sang format trong
+8. **Format.** Bản dịch đạt thì ghi lỗi chữ chờ hỏi vào `books/<ten>/text-issues.md` và chuyển sang format trong
    phiên mới, đừng kéo hội thoại cũ theo:
-   - Có công cụ agent con: giao đúng một câu "Format `books/<ten>/ban-dich.epub` theo skill `format-epub`, làm
+   - Có công cụ agent con: giao đúng một câu "Format `books/<ten>/translated.epub` theo skill `format-epub`, làm
      trong `books/<ten>-format/`". Bản trích thì thêm "đây là bản trích, không giao". Nhận kết quả, gộp phần
      cần hỏi.
    - Không có: dừng ở đây, đưa người dùng câu đó để mở phiên mới.
 
-   Khi format, `ban-dich.epub` là bản gốc.
+   Khi format, `translated.epub` là bản gốc.
 
 Để đỡ tốn token: không đọc mã nguồn, không đọc lại file đã đọc, chỉ in phần cần xem.
 
@@ -103,10 +103,10 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
 1. **Lint** không còn `HIGH`, trừ chỗ đang chờ hỏi:
 
    ```bash
-   .venv/bin/python -m nori translate books/<ten>/goc.epub --lint
+   .venv/bin/python -m nori translate books/<ten>/source.epub --lint
    ```
 
-2. **Đọc báo cáo QA** `goc_vi_cache/*.qa.json`. Đây là ý của model: báo sai khoảng một nửa, và **không bắt được xưng
+2. **Đọc báo cáo QA** `source_vi_cache/*.qa.json`. Đây là ý của model: báo sai khoảng một nửa, và **không bắt được xưng
    hô đáng tin**. Lần thử thật nó báo 0 lỗi xưng hô ở chương có 3 lỗi. Báo cáo sạch không thay cho bước 3. Với từng
    lỗi `HIGH`:
    - `quote_found: false` là câu trích không có trong chương: bỏ qua.
@@ -124,7 +124,7 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
    và không chấm. Với mỗi lời thoại: ai nói với ai, rồi so với `cast.txt`, cả hai chiều.
    Hay sai nhất ở: tin nhắn, lúc cãi nhau, câu nói một mình, nói về người đang đứng đó ở ngôi ba, và ngay sau khi quan
    hệ đổi. Rà đủ mọi phần, tới dòng `Hết chương`, mới ghi chương đó vào
-   `books/<ten>/xung-ho.md`, kể cả chương 0 lời thoại:
+   `books/<ten>/address.md`, kể cả chương 0 lời thoại:
 
    ```text
    |Chương|Lời thoại có đại từ|Chỗ sai|
@@ -136,17 +136,17 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
    chắc" và đưa vào bảng hỏi cuối, đừng tự đặt luật. Rà hết cuốn rồi mới sửa một lượt, theo mục **Sửa đại từ**.
 4. **Đọc đối chiếu** gốc và dịch ở đầu, giữa, cuối sách: tên riêng, đoạn sót, giọng kể, câu bị động thiếu "được" hay
    "bị", thuật ngữ và thành ngữ dịch từng chữ.
-5. Xong cả bốn, và `xung-ho.md` đủ mọi chương, thì ghi mốc:
+5. Xong cả bốn, và `address.md` đủ mọi chương, thì ghi mốc:
 
    ```bash
    .venv/bin/python -m nori mark books/<ten> reviewed
    ```
 
 **Sửa đại từ.** Không thay cả đoạn, không sửa thẳng vào file. Ghi mỗi chỗ một dòng `cụm cũ<TAB>cụm mới` vào
-`books/<ten>/sua.tsv` rồi chạy:
+`books/<ten>/fixes.tsv` rồi chạy:
 
 ```bash
-.venv/bin/python -m nori pronouns <file .html trong goc_vi_cache> books/<ten>/sua.tsv
+.venv/bin/python -m nori pronouns <file .html trong source_vi_cache> books/<ten>/fixes.tsv
 ```
 
 Chữ ngoài ngoặc kép, thẻ, hay từ không phải đại từ bị đổi thì nó giữ nguyên file và báo dòng sai. Sửa xong chạy
@@ -165,7 +165,7 @@ Gom theo loại để người dùng duyệt cả nhóm. **Mỗi thuật ngữ h
 
 Loại: thuật ngữ, đại từ ở lời kể, câu bị động thiếu "được/bị", dịch từng chữ, sai nghĩa, khác. Một thuật ngữ có
 nhiều cách dịch thì vẫn một dòng, ghi số chỗ của từng cách. Lỗi sai nghĩa thì mỗi câu một dòng. Danh sách đủ từng
-chỗ để trong `books/<ten>/loi-chu.md`, để khi được duyệt thì sửa đúng nhóm đó.
+chỗ để trong `books/<ten>/text-issues.md`, để khi được duyệt thì sửa đúng nhóm đó.
 
 ## Xong
 

@@ -12,9 +12,9 @@ _ITEMREF_RE = re.compile(r"<(?:\w+:)?itemref\b[^>]*?(?:/>|>\s*</(?:\w+:)?itemref
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori trial", description=__doc__)
-    parser.add_argument("source", metavar="goc.epub")
+    parser.add_argument("source", metavar="source.epub")
     parser.add_argument("keep", metavar="N", type=int, help="số mục đầu của spine được giữ")
-    parser.add_argument("out", metavar="thu.epub", help="file mới")
+    parser.add_argument("out", metavar="trial.epub", help="file mới")
     args = parser.parse_args(argv)
     if os.path.lexists(args.out):
         parser.error(f"file đã tồn tại: {args.out}. Muốn thử lại thì dùng tên khác, ví dụ thu-2.epub")

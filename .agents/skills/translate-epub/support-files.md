@@ -1,6 +1,6 @@
 # File hỗ trợ
 
-Ba file chữ để cạnh `goc.epub`, công cụ tự nạp. Thiếu file nào cũng dịch được. Tên có thể kèm tên sách
+Ba file chữ để cạnh `source.epub`, công cụ tự nạp. Thiếu file nào cũng dịch được. Tên có thể kèm tên sách
 để dành riêng một tập: `tap-1.glossary.txt` thắng `glossary.txt`. Dòng bắt đầu bằng `#` là ghi chú.
 `<TAB>` là phím tab thật; dòng sai dạng thì lệnh dừng và nói dòng nào. Mẫu ở `examples/`.
 

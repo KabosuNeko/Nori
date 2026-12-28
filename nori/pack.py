@@ -1,4 +1,4 @@
-"""Đóng gói work/ thành sau.epub rồi chạy trọn vòng kiểm tra trên chính file đó."""
+"""Đóng gói work/ thành formatted.epub rồi chạy trọn vòng kiểm tra trên chính file đó."""
 from __future__ import annotations
 
 import argparse
@@ -98,7 +98,7 @@ def touches_right_edge(shot: Path) -> bool:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori pack", description=__doc__)
-    parser.add_argument("folder", type=Path, help="books/<tên>, có goc.epub, goc.sha256 và work/")
+    parser.add_argument("folder", type=Path, help="books/<tên>, có source.epub, source.sha256 và work/")
     parser.add_argument("pages", nargs="*", metavar="trang", help="trang cần chụp, tính từ work/, ví dụ OEBPS/ch003.xhtml; "
                         "thêm @40 để bỏ qua 40 phần tử đầu và chụp giữa hoặc cuối chương")
     parser.add_argument("--punctuation-fixed", action="store_true", help="work/ đã qua lệnh punctuation: so chữ bỏ qua "
@@ -107,9 +107,9 @@ def main(argv=None) -> int:
                         help="đã xem và giải thích được mọi chỗ bố cục được liệt kê ở lần chạy trước")
     args = parser.parse_intermixed_args(argv)  # flags may stand before the pages
     folder, pages = args.folder.resolve(), args.pages
-    before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
+    before, after, shots = folder / "source.epub", folder / "formatted.epub", folder / "screenshots"
     if not (folder / "work").is_dir() or not before.is_file():
-        parser.error(f"{args.folder} cần có goc.epub và thư mục work/")
+        parser.error(f"{args.folder} cần có source.epub và thư mục work/")
     try:
         refuse_overwrite(after, before)
     except ValueError as e:
@@ -126,7 +126,7 @@ def main(argv=None) -> int:
         # with the source as the tool alone would have left it.
         print("\nSO DẤU CÂU CHÍNH XÁC")
         with tempfile.TemporaryDirectory() as tmp:
-            expected = Path(tmp, "goc-da-chuan.epub")
+            expected = Path(tmp, "source-normalized.epub")
             normalized_source(before, expected)
             status["So dấu câu chính xác"] = compared(expected, after)
     else:
@@ -135,7 +135,7 @@ def main(argv=None) -> int:
     try:
         layout = layout_problems(after)
     except (ValueError, ET.ParseError) as e:
-        layout = [f"không đọc được sau.epub: {e}"]
+        layout = [f"không đọc được formatted.epub: {e}"]
     print("\n".join(layout))
     status["Bố cục"] = "ĐẠT" if not layout else f"ĐẠT, {len(layout)} chỗ đã giải thích" if args.accept_layout \
         else f"CẦN SỬA, hoặc giải thích được rồi thêm --accept-layout, {len(layout)} chỗ ở trên"
@@ -150,12 +150,12 @@ def main(argv=None) -> int:
     else:
         status["EPUBCheck"] = "CHƯA CHẠY, không có lệnh epubcheck"
 
-    recorded = folder / "goc.sha256"
+    recorded = folder / "source.sha256"
     if recorded.is_file():
         same = subprocess.run(["sha256sum", "--quiet", "-c", str(recorded)], cwd=ROOT).returncode == 0
         status["Bản gốc không đổi"] = "ĐẠT" if same else "CHƯA ĐẠT"
     else:
-        status["Bản gốc không đổi"] = "CHƯA KIỂM TRA, thiếu goc.sha256"
+        status["Bản gốc không đổi"] = "CHƯA KIỂM TRA, thiếu source.sha256"
 
     if pages and shutil.which("firefox"):
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
@@ -168,7 +168,7 @@ def main(argv=None) -> int:
         status["Chụp trang"] = "CHƯA CHỤP"
 
     # `status` reads this, so an edit made after the last check shows up.
-    write_json(folder / "kiem-tra.json", {"sau_sha256": sha256(after.read_bytes()), "ket_qua": status})
+    write_json(folder / "check.json", {"sau_sha256": sha256(after.read_bytes()), "ket_qua": status})
     print("\nTỔNG KẾT")
     for label, result in status.items():
         print(f"  {label}: {result}")
