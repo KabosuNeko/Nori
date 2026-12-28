@@ -181,12 +181,8 @@ def request_body(backend: Backend, system: str, user: str, temperature: float, m
     return body
 
 
-def _headers(provider: str, key: str) -> dict:
-    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key,
-               "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Mozilla/5.0"}
-    if provider == "openrouter":
-        headers.update({"HTTP-Referer": "https://github.com/novel-translator", "X-Title": "Nori"})
-    return headers
+def _headers(key: str) -> dict:
+    return {"Content-Type": "application/json", "Authorization": "Bearer " + key, "User-Agent": "Nori"}
 
 
 def _error_message(error: urllib.error.HTTPError) -> str:
@@ -230,7 +226,7 @@ def ask(backend: Backend, system: str, user: str, *, temperature: float = TEMPER
             if STOP.is_set():
                 raise BackendUnusable("đã dừng, không gửi thêm")
             request = urllib.request.Request(
-                about.url, data=data, headers=_headers(backend.provider, next_key(backend.provider)))
+                about.url, data=data, headers=_headers(next_key(backend.provider)))
             try:
                 with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                     answer = json.loads(response.read())
