@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from nori import model
-from nori.cache import BEFORE_RETRY, OLD_REVIEW, PAGE, REVIEW, STATE, chapter_file
+from nori.cache import BEFORE_RETRY, PAGE, REVIEW, STATE, chapter_file
 from nori.check import SENTENCE_END_RE, foreign_scripts, high, lint_chapter, save_lint, technical
 from nori.files import write_json, write_text
 from nori.markup import (
@@ -207,11 +207,8 @@ def high_errors(errors: list) -> list:
 
 def saved_errors(cache_dir: Path, doc: str) -> list | None:
     """The saved review of a chapter; None when it was never reviewed."""
-    for ending in (REVIEW, OLD_REVIEW):
-        path = chapter_file(cache_dir, doc, ending)
-        if path.exists():
-            return read_errors(path.read_text(encoding="utf-8")) or []
-    return None
+    path = chapter_file(cache_dir, doc, REVIEW)
+    return read_errors(path.read_text(encoding="utf-8")) or [] if path.exists() else None
 
 
 def quote_found(error: dict, source: str, translation: str) -> bool:

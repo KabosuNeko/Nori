@@ -75,8 +75,7 @@ def image_hashes(entries: dict) -> dict:
 
 
 # Tags that do not separate words; anything else counts as a break.
-_INLINE = INLINE_TAGS + ("img", "image", "svg", "wbr", "small", "big", "font", "s", "strike", "del", "ins",
-                            "q", "cite", "mark", "abbr", "dfn", "kbd", "samp", "var", "tt", "time", "bdi", "bdo")
+_INLINE = INLINE_TAGS + ("img", "image", "svg", "wbr", "font")
 BREAK = "\x1e"
 
 
