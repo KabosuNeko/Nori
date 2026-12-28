@@ -13,7 +13,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from nori.epub import normalize_encoding, read_epub
-from nori.support import load_support
+from nori.support import load_support, term_pattern
 
 MIN_COUNT = 5
 SHOWN = 30
@@ -55,7 +55,7 @@ def main(argv=None) -> int:
     # What a term already covers is not counted again for the words inside it.
     bare = text
     for term in terms:
-        bare = re.sub(rf"(?<!\w){re.escape(term)}(?:s|es)?(?!\w)", " | ", bare, flags=re.IGNORECASE)
+        bare = re.sub(rf"(?<!\w){term_pattern(term)}(?:s|es)?(?!\w)", " | ", bare, flags=re.IGNORECASE)
 
     roots = collections.defaultdict(list)
     for term in terms:

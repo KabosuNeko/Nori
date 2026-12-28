@@ -111,11 +111,17 @@ def load_support(book: Path) -> Support:
                    cleaned("glossary"), files)
 
 
+def term_pattern(term: str) -> str:
+    """Tags and wrapped lines in the source leave more than one space between the words of a term."""
+    return r"\s+".join(re.escape(word) for word in term.split())
+
+
 def term_in_text(term: str, text: str) -> bool:
     """Whole word, any case; CJK has no word boundaries, so a substring counts."""
-    if CJK_RE.search(term) or len(term) < 2 or not re.search(r"\w", term):
-        return term.casefold() in text.casefold()
-    return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text, re.IGNORECASE) is not None
+    pattern = term_pattern(term)
+    if not (CJK_RE.search(term) or len(term) < 2 or not re.search(r"\w", term)):
+        pattern = rf"(?<!\w){pattern}(?!\w)"
+    return re.search(pattern, text, re.IGNORECASE) is not None
 
 
 def glossary_notes(terms: list, text: str) -> str:

@@ -25,6 +25,14 @@ class TestGlossary(unittest.TestCase):
         self.assertFalse(term_in_text("Hero", "Heroic"))
         self.assertTrue(term_in_text("佐藤", "山佐藤一"))
 
+    def test_words_apart_in_the_source_are_still_the_term(self):
+        """<span>Magic</span><span> Bullets</span> reads as two spaces, a wrapped line as a newline."""
+        for text in ("the Magic  Bullets.", "the Magic\n  Bullets.", "the Magic\xa0Bullets."):
+            self.assertTrue(term_in_text("Magic Bullets", text), repr(text))
+        self.assertTrue(term_in_text("佐藤 一", "山佐藤\u3000一"))
+        for text in ("MagicBullets", "Magic, Bullets", "Magic  Bulletsmith"):
+            self.assertFalse(term_in_text("Magic Bullets", text), text)
+
 
 class TestCast(unittest.TestCase):
     def test_ranges_and_pov(self):
