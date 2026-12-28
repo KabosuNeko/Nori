@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import functools
+import http.client
 import json
 import os
 import threading
@@ -279,7 +280,7 @@ def ask(
                 else:
                     raise BackendError(problem) from e
                 continue
-            except OSError as e:  # URLError, and the timeouts and resets urlopen leaves raw
+            except (OSError, http.client.HTTPException) as e:  # URLError, a timeout, a connection cut in the middle
                 raise BackendError(f"{about.label}: {e}") from e
             except ValueError as e:
                 raise BackendError(f"{about.label}: trả lời không phải JSON") from e

@@ -1,6 +1,7 @@
 """Requests, keys, retries and cost."""
 
 import datetime
+import http.client
 import io
 import json
 import os
@@ -102,6 +103,7 @@ class TestAsk(unittest.TestCase):
             http_error(403, "flagged"),
             urllib.error.URLError("no route"),
             TimeoutError("read timed out"),
+            http.client.IncompleteRead(b"{"),
             ok(None),
             io.BytesIO(b"{}"),
             io.BytesIO(b"<html>"),
