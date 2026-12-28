@@ -7,7 +7,7 @@ Mỗi chương có một nhóm file trong `source_vi_cache/`, tên bắt đầu 
 |`.html`|bản dịch; sửa tay ở đây rồi chạy lại lệnh dịch để dựng lại EPUB, không tốn tiền|
 |`.meta.json`|mã băm trang nguồn, glossary, cast, instructions và model đã tạo ra bản dịch|
 |`.lint.json`|lint tìm thấy gì|
-|`.qa.json`|model soi thấy gì; `quote_found: false` là câu trích không có trong chương|
+|`.qa.json`|model soi thấy gì; `quote_found: false` là câu trích không có trong chương; `unreviewed` là phần chưa soi, khi chương dài mà số khối lệch|
 |`.qa_state.json`|kết quả của lượt tự dịch lại|
 |`.pre-fix.html`|bản trước lượt đó|
 

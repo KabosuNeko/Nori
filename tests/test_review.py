@@ -1,5 +1,6 @@
 """The automatic retry of damage, and the model's review that is only a report."""
 import json
+import re
 import unittest
 from unittest import mock
 
@@ -118,14 +119,40 @@ class TestReport(ReviewCase):
         self.review("<p>Đọc sai.</p>", "<p><ruby>漢字<rt>かんじ</rt></ruby>を読む。</p>", fake, src="ja")
         self.assertTrue(read_json(self.cache / "c1.qa.json")["errors"][0]["quote_found"])
 
-    def test_reviewer_sees_the_support_files_and_only_the_start_of_a_long_chapter(self):
-        job = self.job("<p>" + "x" * 60000 + "</p>", glossary="Hero\tAnh hùng\n", cast="A\trule", instructions="Tone")
+    def test_every_part_of_a_long_chapter_is_reviewed_with_its_own_translation(self):
+        source = "".join(f"<p>Source {i}. {'x' * 90}</p>" for i in range(40))
+        translation = "".join(f"<p>Dịch {i}. {'y' * 190}</p>" for i in range(40))
+        fake = FakeModel(review=self.errors(("Source 39.", "Dịch 39.")))
+        with mock.patch.object(review, "REVIEW_CHARS", 2000):
+            _, notes = self.review(translation, source, fake)
+        parts = [(re.findall(r"Source (\d+)", user), re.findall(r"Dịch (\d+)", user)) for _, user in fake.calls]
+        self.assertGreater(len(parts), 1)
+        self.assertEqual([n for numbers, _ in parts for n in numbers], [str(i) for i in range(40)])
+        for old, new in parts:
+            self.assertEqual(old, new)
+        for _, user in fake.calls:
+            self.assertNotIn("truncated", user)
+        saved = read_json(self.cache / "c1.qa.json")
+        self.assertEqual([e["quote_found"] for e in saved["errors"]], [True] * len(parts))
+        self.assertNotIn("unreviewed", saved)
+        self.assertNotIn("chưa QA", notes)
+
+    def test_a_long_chapter_with_other_blocks_says_what_was_not_reviewed(self):
+        source, translation = "<p>One. </p>" * 400, "<p>Một. </p>" * 399
+        fake = FakeModel()
+        with mock.patch.object(review, "REVIEW_CHARS", 1000), mock.patch.object(review, "technical", return_value=[]):
+            _, notes = self.review(translation, source, fake)
+        self.assertEqual(fake.sent, ["QA"])
+        left = read_json(self.cache / "c1.qa.json")["unreviewed"]
+        self.assertIn(left, notes)
+        self.assertRegex(left, "chưa QA sau ký tự 1000.*bản gốc [0-9]+, bản dịch [0-9]+")
+
+    def test_reviewer_sees_the_support_files(self):
+        job = self.job(self.SRC, glossary="Hero\tAnh hùng\n", cast="A\trule", instructions="Tone")
         with FakeModel().active() as fake:
-            review.ask_review(job, "c1", "<p>y</p>")
-        user = fake.calls[0][1]
-        self.assertLess(len(user), 51000)
-        for part in ("(truncated)", "GLOSSARY:\nHero", "CAST:\nA\trule", "INSTRUCTIONS:\nTone"):
-            self.assertIn(part, user)
+            review.ask_review(job, "c1", self.OLD)
+        for part in ("GLOSSARY:\nHero", "CAST:\nA\trule", "INSTRUCTIONS:\nTone"):
+            self.assertIn(part, fake.calls[0][1])
 
     def test_word_findings_are_collected_once(self):
         fake = FakeModel(review=self.errors(("Turbo Zone", "Vùng Turbo"), kind="GLOSSARY"))
