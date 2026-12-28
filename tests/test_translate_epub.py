@@ -1568,15 +1568,6 @@ class TestOpenRouterPayload(unittest.TestCase):
             te.OPENROUTER_LOCK["enabled"] = old
 
 
-class TestCacheModelStamp(unittest.TestCase):
-    def test_stamp_records_model_and_detects_change(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(te.cache_built_with(tmp), "")
-            te.write_cache_model(tmp, "model-a")
-            self.assertEqual(te.cache_built_with(tmp), "model-a")
-            self.assertNotEqual(te.cache_built_with(tmp), "model-b")
-
-
 class TestQaReview(unittest.TestCase):
     def test_qa_review_document_calls_translate(self):
         calls = []
@@ -1970,39 +1961,6 @@ class TestPdf2EpubSplit(unittest.TestCase):
 
 
 class TestCacheMetaAndAtomic(unittest.TestCase):
-    def test_cache_fingerprint_changes_and_hides_secrets(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cast = os.path.join(tmp, "cast.txt")
-            memory = os.path.join(tmp, "memory.json")
-            with open(cast, "w", encoding="utf-8") as f:
-                f.write("A\tx\n")
-            with open(memory, "w", encoding="utf-8") as f:
-                f.write("secret sk-or-v1-hidden\n")
-            args = _doc_args(cast=cast, memory=memory, model="model-a")
-            fp1, payload1 = te.cache_fingerprint(args, "A\tB\n", "rules")
-            self.assertEqual(len(fp1), 64)
-            blob = json.dumps(payload1)
-            self.assertNotIn("sk-or", blob)
-            self.assertNotIn("OPENROUTER_API_KEY", blob)
-            fp2, _ = te.cache_fingerprint(args, "A\tC\n", "rules")
-            fp3, _ = te.cache_fingerprint(args, "A\tB\n", "rules-2")
-            self.assertNotEqual(fp1, fp2)
-            self.assertNotEqual(fp1, fp3)
-            args2 = _doc_args(cast=cast, memory=memory, model="model-b")
-            fp4, _ = te.cache_fingerprint(args2, "A\tB\n", "rules")
-            self.assertNotEqual(fp1, fp4)
-
-    def test_meta_roundtrip_and_atomic_write(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            te.write_cache_meta(tmp, "abc", {"model": "m"})
-            meta = te.read_cache_meta(tmp)
-            self.assertEqual(meta["fingerprint"], "abc")
-            self.assertEqual(meta["config"]["model"], "m")
-            self.assertFalse(any(n.startswith(".tmp-") for n in os.listdir(tmp)))
-            with open(os.path.join(tmp, te.CACHE_META_FILE), "w", encoding="utf-8") as f:
-                f.write("{broken")
-            self.assertEqual(te.read_cache_meta(tmp), {})
-
     def test_unreadable_cache_is_retranslated(self):
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "c.xhtml.html"), "wb") as f:
@@ -2025,9 +1983,7 @@ class TestCacheMetaAndAtomic(unittest.TestCase):
             with open(inp, "wb") as f:
                 f.write(b"epub-bytes")
             args = _doc_args(model="m", provider="openrouter")
-            fp, payload = te.cache_fingerprint(args, "", "")
-            man = te.build_run_manifest(args, "en", "vi", inp, os.path.join(tmp, "out.epub"),
-                                        fp, payload, 2, 3)
+            man = te.build_run_manifest(args, "en", "vi", inp, os.path.join(tmp, "out.epub"), 2, 3)
             self.assertEqual(man["documents"]["spine"], 3)
             self.assertEqual(man["input_sha256"], te._sha256_file(inp))
             text = json.dumps(man)
@@ -2262,8 +2218,8 @@ class TestMemory(unittest.TestCase):
                             "--out", "out.epub"]
                 te.main()
                 cache_dir = os.path.join(tmp, "sample_en_vi_cache")
-                meta = te.read_cache_meta(cache_dir)
-                self.assertTrue(meta.get("fingerprint"))
+                meta = te._read_json(os.path.join(cache_dir, "OEBPS__chap1.xhtml.meta.json"))
+                self.assertEqual(meta["prompt_version"], te.PROMPT_VERSION)
                 manifest_path = os.path.join(cache_dir, "manifest.json")
                 self.assertTrue(os.path.isfile(manifest_path))
                 manifest = te._read_json(manifest_path, {})

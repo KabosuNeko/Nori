@@ -24,6 +24,7 @@ import collections
 import copy
 import datetime
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -2443,7 +2444,7 @@ def _read_cache_html(path: str):
         return None
 
 
-def finish_document(soup, args, system, fallback_system, cache_path, cache_write: bool = True,
+def finish_document(book, doc, soup, args, system, fallback_system, cache_write: bool = True,
                     glossary_text: str = "") -> str:
     """Translate image alt/title captions, serialize and cache the document."""
     _rejoin_split_blocks(soup)
@@ -2455,7 +2456,12 @@ def finish_document(soup, args, system, fallback_system, cache_path, cache_write
                         glossary_text=glossary_text)
     new_html = str(soup)
     if cache_write and args.cache_dir and not args.no_cache:
-        _atomic_write_text(cache_path, new_html)
+        retire_chapters(args.cache_dir, [doc])
+        # Before the page, so a page in the cache never lacks its config.
+        config = book.get("config", {}).get(doc)
+        if config:
+            _write_json(_chapter_file(args.cache_dir, doc, ".meta.json"), config)
+        _atomic_write_text(_doc_cache_path(args.cache_dir, doc), new_html)
     return new_html
 
 
@@ -2496,7 +2502,7 @@ def translate_document(book, doc_name, args, glossary_text, cast_text, cast_hint
         )
         apply_translations(chunk, tables, translations)
         prev_translated_tail = _plain_tail_from_translations(translations)
-    return finish_document(soup, args, system, fallback_system, cache_path,
+    return finish_document(book, doc_name, soup, args, system, fallback_system,
                            cache_write=cache_write, glossary_text=glossary_text)
 
 
@@ -2962,26 +2968,6 @@ def _read_clean(path: str) -> str:
         )
 
 
-def cache_built_with(cache_dir: str) -> str:
-    """Model recorded in a chapter cache, or '' when the cache is new."""
-    try:
-        with open(os.path.join(cache_dir, "model.txt"), encoding="utf-8") as f:
-            return f.read().strip()
-    except OSError:
-        return ""
-
-
-def write_cache_model(cache_dir: str, model: str) -> None:
-    """Record the model that built the cache (best-effort; resume still works)."""
-    try:
-        os.makedirs(cache_dir, exist_ok=True)
-        _atomic_write_text(os.path.join(cache_dir, "model.txt"), model + "\n")
-    except OSError:
-        pass
-
-
-CACHE_META_FILE = "meta.json"
-CACHE_META_VERSION = 1
 PROMPT_VERSION = 3
 MEMORY_FILE = "memory.json"
 
@@ -3002,50 +2988,51 @@ def _read_text_or_empty(path: str | None) -> str:
         return ""
 
 
-def cache_config_payload(args, glossary_text: str, instructions_text: str) -> dict:
-    cast_text = _read_text_or_empty(getattr(args, "cast", None))
-    memory_path = _memory_path_from_arg(getattr(args, "memory", None))
-    memory_text = _read_text_or_empty(memory_path)
-    anchors_text = _read_text_or_empty(getattr(args, "anchors", None))
-    payload = {
+def chapter_config(args, source: bytes, chapter_text: str, glossary_text: str, cast_text: str,
+                   instructions_text: str, memory_text: str = "", anchors_text: str = "") -> dict:
+    """What shaped one chapter's translation, by hash: only the glossary lines it contains count."""
+    glossary = format_glossary_entries(glossary_for_chunk(parse_glossary(glossary_text), chapter_text))
+    return {
+        "source": hashlib.sha256(source).hexdigest(),
+        "glossary": _sha256_text(glossary),
+        "cast": _sha256_text(cast_text),
+        "instructions": _sha256_text(instructions_text),
+        "memory": _sha256_text(memory_text),
+        "anchors": _sha256_text(format_anchors(anchors_for_chunk(parse_anchors(anchors_text), chapter_text))),
         "prompt_version": PROMPT_VERSION,
-        "model": getattr(args, "model", ""),
-        "provider": getattr(args, "provider", DEFAULT_PROVIDER),
-        "src": getattr(args, "src", ""),
-        "dst": getattr(args, "dst", ""),
-        "temperature": getattr(args, "temperature", None),
-        "max_tokens": getattr(args, "max_tokens", None),
-        "chunk_size": getattr(args, "chunk_size", None),
-        "chunk_words": getattr(args, "chunk_words", None),
-        "hint_once_per_chunk": bool(getattr(args, "hint_once_per_chunk", False)),
-        "polish": bool(getattr(args, "polish", False)),
-        "glossary_sha256": _sha256_text(glossary_text),
-        "cast_sha256": _sha256_text(cast_text),
-        "instructions_sha256": _sha256_text(instructions_text),
-        "memory_sha256": _sha256_text(memory_text),
-        "anchors_sha256": _sha256_text(anchors_text),
+        **{key: getattr(args, key) for key in (
+            "model", "provider", "src", "dst", "temperature", "max_tokens", "chunk_size", "chunk_words",
+            "hint_once_per_chunk", "polish")},
     }
-    return payload
 
 
-def cache_fingerprint(args, glossary_text: str, instructions_text: str) -> tuple[str, dict]:
-    payload = cache_config_payload(args, glossary_text, instructions_text)
-    return _sha256_text(json.dumps(payload, sort_keys=True)), payload
+def stale_chapters(cache_dir: str, configs: dict) -> tuple:
+    """({chapter: what changed}, [chapters cached before configs were recorded])."""
+    stale, unknown = {}, []
+    for doc, config in configs.items():
+        if _read_cache_html(_doc_cache_path(cache_dir, doc)) is None:
+            continue
+        saved = _read_json(_chapter_file(cache_dir, doc, ".meta.json"))
+        if not isinstance(saved, dict):
+            unknown.append(doc)
+            continue
+        changed = [key for key in config if saved.get(key) != config[key]]
+        if changed:
+            stale[doc] = ["trang nguồn" if key == "source" else key for key in changed]
+    return stale, unknown
 
 
-def read_cache_meta(cache_dir: str) -> dict:
-    data = _read_json(os.path.join(cache_dir, CACHE_META_FILE), {})
-    return data if isinstance(data, dict) else {}
-
-
-def write_cache_meta(cache_dir: str, fingerprint: str, payload: dict) -> None:
-    _write_json(os.path.join(cache_dir, CACHE_META_FILE),
-                {"version": CACHE_META_VERSION, "fingerprint": fingerprint,
-                 "config": payload})
+def print_stale(stale: dict, unknown: list) -> None:
+    if stale:
+        print(f"[cache] {len(stale)} chương dịch bằng cấu hình khác, vẫn dùng lại:")
+        for doc, changed in stale.items():
+            print(f"  {doc}: đổi {', '.join(changed)}")
+    if unknown:
+        print(f"[cache] {len(unknown)} chương không rõ cấu hình (cache cũ), vẫn dùng lại: {', '.join(unknown)}")
 
 
 def build_run_manifest(args, src: str, dst: str, input_path: str, out_path: str,
-                       fingerprint: str, payload: dict, documents: int, total: int) -> dict:
+                       documents: int, total: int) -> dict:
     """Provenance for one run, without secrets/endpoints. Stored next to cache."""
     usage = {key: USAGE[key] for key in
              ("requests", "input", "cached", "output", "cost")}
@@ -3059,37 +3046,48 @@ def build_run_manifest(args, src: str, dst: str, input_path: str, out_path: str,
         "dst": dst,
         "provider": getattr(args, "provider", DEFAULT_PROVIDER),
         "model": getattr(args, "model", ""),
-        "fingerprint": fingerprint,
-        "config": payload,
-        "prompt_version": payload.get("prompt_version", PROMPT_VERSION),
-        "context": {
-            "anchors_sha256": payload.get("anchors_sha256", ""),
-            "memory_injected": bool(getattr(args, "memory", None)),
-            "lint": True,
-        },
+        "prompt_version": PROMPT_VERSION,
         "documents": {"spine": total, "translated_or_cached": documents},
         "qa": {
             "enabled": bool(getattr(args, "qa_chapter", True)),
             "model": getattr(args, "qa_model", None) or getattr(args, "model", ""),
         },
-        "polish": bool(getattr(args, "polish", False)),
-        "memory": {
-            "path": os.path.basename(_memory_path_from_arg(getattr(args, "memory", "")) or ""),
-            "sha256": payload.get("memory_sha256", ""),
-        },
         "usage": usage,
     }
 
 
-def _cache_dir_has_chapters(cache_dir: str) -> bool:
-    try:
-        return any(name.endswith(".html") for name in os.listdir(cache_dir))
-    except OSError:
-        return False
+CHAPTER_FILES = (".html", ".meta.json", ".lint.json", ".qa.json", ".qa.md", ".qa_state.json",
+                 ".pre-fix.html", ".pre-polish.html")
+
+
+def _chapter_file(cache_dir: str, doc: str, ending: str) -> str:
+    return os.path.join(cache_dir or "", doc.replace("/", "__") + ending)
 
 
 def _doc_cache_path(cache_dir: str, doc: str) -> str:
-    return os.path.join(cache_dir or "", doc.replace("/", "__") + ".html")
+    return _chapter_file(cache_dir, doc, ".html")
+
+
+def retire_chapters(cache_dir: str, docs: list) -> str | None:
+    """Move every cached file of these chapters to a new cache-cu/lan-N beside the cache.
+
+    A report left behind would pass for a review of the next translation.
+    """
+    files = [path for doc in docs for ending in CHAPTER_FILES
+             if os.path.exists(path := _chapter_file(cache_dir, doc, ending))]
+    if not files:
+        return None
+    parent = os.path.join(os.path.dirname(os.path.abspath(cache_dir)), "cache-cu")
+    for number in itertools.count(1):
+        target = os.path.join(parent, f"lan-{number}")
+        try:
+            os.makedirs(target)
+            break
+        except FileExistsError:
+            continue
+    for path in files:
+        os.replace(path, os.path.join(target, os.path.basename(path)))
+    return target
 
 
 MEMORY_VERSION = 1
@@ -3547,6 +3545,7 @@ def main():
 
     try:
         book = read_epub(args.input)
+        raw_pages = {doc: book["entries"][doc] for doc in book["spine"] if doc in book["entries"]}
         normalize_encoding(book)
     except (zipfile.BadZipFile, ValueError, ET.ParseError) as e:
         p.error(f"cannot read epub {args.input}: {e}")
@@ -3687,33 +3686,18 @@ def main():
             p.error(f"memory file is for target language {memory['dst']}, not {dst}")
         print(f"[memory] loaded {len(memory.get('chapters') or {})} chapter record(s) from {memory_arg}")
 
-    fingerprint, cache_payload = cache_fingerprint(args, glossary_text, instructions_text)
-    cache_fresh = bool(args.cache_dir) and not _cache_dir_has_chapters(args.cache_dir)
-    write_meta_allowed = False
+    book["config"] = {}
+    for i, doc in enumerate(book["spine"], 1):
+        if doc not in raw_pages:
+            continue
+        _soup, blocks = _parse_chapter_blocks(book["entries"][doc].decode("utf-8", errors="replace"), src)
+        if blocks:
+            book["config"][doc] = chapter_config(
+                args, raw_pages[doc], " ".join(b.get_text(" ") for b in blocks), glossary_text,
+                cast_for_chapter(cast_always, cast_phases, i, cast_povs)[0], instructions_text,
+                memory_for_chapter(memory, i, dst) if memory else "", anchors_text)
     if args.cache_dir and not args.no_cache:
-        meta = read_cache_meta(args.cache_dir)
-        meta_fp = meta.get("fingerprint") if isinstance(meta, dict) else None
-        if meta_fp:
-            if meta_fp != fingerprint:
-                old_cfg = meta.get("config") if isinstance(meta.get("config"), dict) else {}
-                changed = sorted(k for k in set(old_cfg) | set(cache_payload)
-                                 if old_cfg.get(k) != cache_payload.get(k))
-                print(f"[note] cache config differs ({', '.join(changed) or 'unknown change'}); "
-                      "cached chapters were translated with a different setup. Use --no-cache "
-                      "or a new --cache-dir to re-translate.")
-            else:
-                write_meta_allowed = True
-        else:
-            old_model = cache_built_with(args.cache_dir)
-            if old_model and old_model != args.model:
-                print(f"[note] cache was built with {old_model}; rerun with --no-cache "
-                      f"to re-translate using {args.model}")
-            elif cache_fresh:
-                write_meta_allowed = True
-            else:
-                print(f"[note] cache has no {CACHE_META_FILE}; prompt/sidecar fingerprint "
-                      "was not tracked for existing chapters. Use --no-cache or a new "
-                      "--cache-dir to re-translate with a verified cache.")
+        print_stale(*stale_chapters(args.cache_dir, book["config"]))
 
     t0 = time.time()
     changed = {}
@@ -3787,9 +3771,6 @@ def main():
     # Pages without text are never in `changed` either; only count real chapters.
     failed = [doc for doc in book["spine"] if doc not in changed and _parse_chapter_blocks(
         book["entries"].get(doc, b"").decode("utf-8", errors="replace"))[1]]
-    if args.cache_dir and not args.no_cache and write_meta_allowed:
-        write_cache_model(args.cache_dir, args.model)
-        write_cache_meta(args.cache_dir, fingerprint, cache_payload)
 
     for doc, html in changed.items():
         source = book["entries"][doc].decode("utf-8", errors="replace")
@@ -3810,8 +3791,7 @@ def main():
                          else os.path.splitext(out)[0] + ".manifest.json")
         try:
             _write_json(manifest_path, build_run_manifest(
-                args, src, dst, args.input, out, fingerprint, cache_payload,
-                ok_docs, total))
+                args, src, dst, args.input, out, ok_docs, total))
         except OSError as e:
             print(f"[warn] could not write run manifest {manifest_path}: {e}", file=sys.stderr)
         extra = f", stripped {len(stripped)} publisher pages" if stripped else ""
@@ -3857,11 +3837,11 @@ QA_STATE_VERSION = 2
 
 
 def _qa_state_path(cache_dir: str, doc: str) -> str:
-    return os.path.join(cache_dir, doc.replace("/", "__") + ".qa_state.json")
+    return _chapter_file(cache_dir, doc, ".qa_state.json")
 
 
 def _lint_report_path(cache_dir: str, doc: str) -> str:
-    return os.path.join(cache_dir, doc.replace("/", "__") + ".lint.json")
+    return _chapter_file(cache_dir, doc, ".lint.json")
 
 
 def _parse_chapter_blocks(html: str, src_lang: str = ""):
@@ -4394,7 +4374,7 @@ def translate_book_batch(book, args, glossary_text, cast_always, cast_phases, ca
             continue
         soup, jobs, system, fallback_system = prepared
         plan_index = len(plan)
-        plan.append((doc, cache_path, soup, jobs, system, fallback_system, cast_text,
+        plan.append((doc, soup, jobs, system, fallback_system, cast_text,
                      cast_hint, memory_text))
         for chunk_index, (_chunk, sources, _tables, chunk_ctx) in enumerate(jobs):
             user_text = chunk_user_payload(sources, chunk_ctx)
@@ -4433,7 +4413,7 @@ def translate_book_batch(book, args, glossary_text, cast_always, cast_phases, ca
     results = {r.get("custom_id"): r for r in (obj.get("results") or [])}
 
     retried = 0
-    for plan_index, (doc, cache_path, soup, jobs, system, fallback_system,
+    for plan_index, (doc, soup, jobs, system, fallback_system,
                      cast_text, cast_hint, memory_text) in enumerate(plan):
         try:
             for chunk_index, (chunk, sources, tables, chunk_ctx) in enumerate(jobs):
@@ -4454,7 +4434,7 @@ def translate_book_batch(book, args, glossary_text, cast_always, cast_phases, ca
                         getattr(args, "openrouter_delay", 0.0), 0.0,
                         context=chunk_ctx)
                 apply_translations(chunk, tables, translations)
-            html = finish_document(soup, args, system, fallback_system, cache_path,
+            html = finish_document(book, doc, soup, args, system, fallback_system,
                                    glossary_text=glossary_text)
         except Exception as e:
             # Same as the sync path: the other chapters are already paid for.

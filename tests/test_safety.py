@@ -288,3 +288,104 @@ class TestReviewOnlyReports(InTempDir):
         te._write_json(self.path("c.qa.json"), {"errors": []})
         html, _note, _err = self.review("<p>Tôi chào cô ấy.</p><p>The night was long and cold.</p>")
         self.assertIn("[VI] The night", html)
+
+
+class TestCacheKnowsItsConfig(InTempDir):
+    GLOSSARY = "night\tđêm\nletter\tlá thư\n"
+
+    def setUp(self):
+        super().setUp()
+        make_book(self.path("goc.epub"))
+        self.cache = self.path("goc_vi_cache")
+        self.write("glossary.txt", self.GLOSSARY)
+        self.write("cast.txt", "She\txưng tôi\n@ch2 He\txưng ta\n")
+
+    def write(self, name, text):
+        with open(self.path(name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def run_book(self, sent=None, book="goc.epub", model=None):
+        return run_main(self.path(book), "--cache-dir", self.cache, "--out", self.path("v.epub"),
+                        model=model or fake_model(sent))
+
+    def test_unchanged_setup_says_nothing(self):
+        self.run_book()
+        sent = []
+        _code, out, _err = self.run_book(sent)
+        self.assertEqual(sent, [])
+        self.assertNotIn("cache", out.lower())
+
+    def test_only_the_chapters_a_change_touches_are_listed(self):
+        self.run_book()
+        for name, text, changed, why in (
+                ("glossary.txt", "night\tban đêm\nletter\tlá thư\n", "chap1", "glossary"),
+                ("cast.txt", "She\txưng tôi\n@ch2 He\txưng tao\n", "chap2", "cast")):
+            with self.subTest(name):
+                before = open(self.path(name), encoding="utf-8").read()
+                self.write(name, text)
+                sent = []
+                _code, out, _err = self.run_book(sent)
+                self.write(name, before)
+                self.assertEqual(sent, [])
+                lines = [ln for ln in out.splitlines() if why in ln and "OEBPS/" in ln]
+                self.assertEqual(len(lines), 1, out)
+                self.assertIn(changed, lines[0])
+
+    def test_interrupted_run_keeps_what_it_knows(self):
+        """Killed after chapter 1, glossary changed, resumed, glossary changed back."""
+        def stops(*args, **kwargs):
+            if "letter" in kwargs.get("user", ""):
+                raise KeyboardInterrupt
+            return fake_model()(*args, **kwargs)
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_book(model=stops)
+        self.write("glossary.txt", "night\tKHÁC\nletter\tKHÁC\n")
+        _code, out, _err = self.run_book()
+        self.assertIn("chap1", next(ln for ln in out.splitlines() if "glossary" in ln and "OEBPS/" in ln))
+        self.write("glossary.txt", self.GLOSSARY)
+        _code, out, _err = self.run_book()
+        self.assertIn("chap2", next(ln for ln in out.splitlines() if "glossary" in ln and "OEBPS/" in ln))
+
+    def test_another_book_in_the_same_cache_is_noticed(self):
+        self.run_book()
+        make_book(self.path("khac.epub"), {"chap1": page("<p>Another story.</p>").encode()})
+        _code, out, _err = self.run_book(book="khac.epub")
+        self.assertIn("trang nguồn", next(ln for ln in out.splitlines() if "OEBPS/chap1" in ln))
+
+    def test_cache_from_before_is_used_and_called_unknown(self):
+        self.run_book()
+        for name in os.listdir(self.cache):
+            if name.endswith(".meta.json"):
+                os.unlink(os.path.join(self.cache, name))
+        te._write_json(os.path.join(self.cache, "meta.json"), {"fingerprint": "x", "config": {}})
+        sent = []
+        _code, out, _err = self.run_book(sent)
+        self.assertEqual(sent, [])
+        self.assertIn("không rõ cấu hình", out)
+        self.assertIn("chap1", out)
+
+
+class TestRetiredChapter(InTempDir):
+    def test_every_file_of_the_chapter_moves_and_nothing_else(self):
+        cache = self.path("goc_vi_cache")
+        mine = ["a.x.html", "a.x.qa.json", "a.x.lint.json", "a.x.qa_state.json", "a.x.pre-fix.html", "a.x.meta.json"]
+        others = ["a.x.html.html", "b.html", "manifest.json"]
+        for name in mine + others:
+            te._atomic_write_text(os.path.join(cache, name), name)
+        for round_ in ("lan-1", "lan-2"):
+            te._atomic_write_text(os.path.join(cache, "a.x.html"), round_)
+            target = te.retire_chapters(cache, ["a.x"])
+            self.assertEqual(target, self.path("cache-cu", round_))
+            self.assertEqual(sorted(os.listdir(cache)), sorted(others))
+        self.assertEqual(sorted(os.listdir(self.path("cache-cu", "lan-1"))), sorted(mine))
+        self.assertIsNone(te.retire_chapters(cache, ["a.x"]))
+
+    def test_a_chapter_translated_again_is_reviewed_again(self):
+        """Moving only the .html left the old report behind, so the new text was never reviewed."""
+        make_book(self.path("goc.epub"))
+        cache, sent = self.path("goc_vi_cache"), []
+        run_main(self.path("goc.epub"), "--out", self.path("v.epub"))
+        os.unlink(os.path.join(cache, "OEBPS__chap1.xhtml.html"))
+        run_main(self.path("goc.epub"), "--out", self.path("v.epub"), model=fake_model(sent))
+        self.assertEqual(sent.count("QA"), 1)
+        self.assertIn("OEBPS__chap1.xhtml.qa.json", os.listdir(self.path("cache-cu", "lan-1")))
