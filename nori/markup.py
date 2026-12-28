@@ -4,10 +4,13 @@ from __future__ import annotations
 import collections
 import copy
 import re
+import warnings
 
-from bs4 import BeautifulSoup, NavigableString
+from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString
 from bs4.element import CData, PreformattedString
 
+# A paragraph that is only a web address is still a paragraph.
+warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 INLINE_TAGS = ("a", "i", "em", "b", "strong", "u", "sup", "sub", "ruby", "rt", "rp", "span", "code",
                "small", "big", "s", "strike", "del", "ins", "q", "cite", "mark", "abbr", "dfn", "kbd", "samp",
                "var", "tt", "time", "bdi", "bdo")
