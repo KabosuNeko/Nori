@@ -1,22 +1,11 @@
-"""Chuyển đổi PDF thành EPUB (hỗ trợ 1 file hoặc cả thư mục).
+"""Chuyển PDF có chữ thành EPUB thô, để format sau.
 
-Cách dùng:
-    python -m nori pdf sach.pdf                    # tạo sach.epub
-    python -m nori pdf sach.pdf -o sach.epub       # chỉ định file đầu ra
-    python -m nori pdf thu_muc/ -o truyen.epub     # gộp tất cả PDF trong thư mục,
-                                                   # mỗi file là một chương
-    python -m nori pdf thu_muc/ --each             # mỗi PDF thành 1 EPUB riêng,
-                                                   # tên: "{series} {số} - {tên chương}"
-    python -m nori pdf thu_muc/ --each --series "Tên Bộ Truyện WN"
-    python -m nori pdf thu_muc/ -o truyen.epub --sort-date  # sắp theo ngày sửa
+    python -m nori pdf sach.pdf                  # tạo sach.epub
+    python -m nori pdf sach.pdf -o source.epub
+    python -m nori pdf thu_muc/ -o truyen.epub   # mỗi PDF trong thư mục là một chương
 
-Tên tiếng Việt được lấy từ metadata trong PDF gốc (có dấu đầy đủ) và
-chuẩn hóa NFC để tên file hiển thị đúng trên máy.
-
-Phụ thuộc (cài 1 lần):
-    .venv/bin/pip install pymupdf ebooklib
+Không ghi đè file đã có. Cần cài thêm: .venv/bin/pip install pymupdf ebooklib
 """
-
 import argparse
 import collections
 import html
@@ -25,8 +14,9 @@ import re
 import statistics
 import sys
 import tempfile
-import unicodedata
 import uuid
+
+from nori.files import replace
 
 try:
     import pymupdf
@@ -35,12 +25,8 @@ except ModuleNotFoundError as e:
     sys.exit(f"LỖI: thiếu {e.name}. Cài một lần: .venv/bin/pip install pymupdf ebooklib")
 
 
-# ---------------------------------------------------------------------------
-# Tiện ích
-# ---------------------------------------------------------------------------
-
 def natural_key(name: str) -> list:
-    """Sắp xếp tự nhiên: 'Hồi Thứ 2' đứng trước 'Hồi Thứ 10'."""
+    """Sort key that puts chapter 2 before chapter 10."""
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
 
 
@@ -97,16 +83,11 @@ def _strip_series_label(text: str, label: str) -> str:
     return text
 
 
-# ---------------------------------------------------------------------------
-# Trích xuất văn bản từ PDF
-# ---------------------------------------------------------------------------
-
 def _line_from_chars(chars: list) -> str:
-    """Tái dựng một dòng văn bản từ danh sách ký tự (x0, x1, char).
+    """One line of text from (x0, x1, char).
 
-    Nhiều PDF (nhất là bản web-to-pdf) không chứa glyph space giữa các từ,
-    chỉ có khoảng cách thị giác. Hàm này chèn khoảng trắng dựa trên gap
-    giữa các ký tự liền kề: gap > ngưỡng (tỷ lệ với độ rộng chữ) = ranh giới từ.
+    Many PDFs, web pages printed to PDF above all, hold no space characters, so a
+    gap that is wide for the size of the letters counts as one.
     """
     if not chars:
         return ""
@@ -135,13 +116,7 @@ def _line_from_chars(chars: list) -> str:
 
 
 def extract_pages(pdf_path: str) -> list:
-    """Trả về list văn bản từng trang, MỖI trang PDF đúng 1 phần tử (trang trống
-    = ""), để số trang của bookmark trỏ đúng trang (xem split_by_toc).
-
-    Dùng rawdict để đọc từng ký tự kèm tọa độ, tái dựng khoảng trắng
-    theo khoảng cách glyph (xem _line_from_chars). Mỗi block = một đoạn
-    văn, mỗi line = một dòng hiển thị.
-    """
+    """Text of every page; an empty page stays as "" so bookmarks keep pointing at the right one."""
     pages = []
     with pymupdf.open(pdf_path) as doc:
         for page in doc:
@@ -164,10 +139,10 @@ def extract_pages(pdf_path: str) -> list:
 
 
 def strip_repeated_lines(pages: list) -> list:
-    """Loại bỏ dòng lặp lại (đầu trang / chân trang) xuất hiện ở hầu hết các trang.
+    """Drop headers and footers: lines seen at the edge of many pages.
 
-    Chỉ xét 2 dòng đầu và 2 dòng cuối mỗi trang: chương ngắn có ngưỡng 2 trang,
-    nên câu thoại ngắn hay "* * *" giữa trang rất dễ trùng và bị xóa nhầm.
+    Only the first and last two lines of a page count. A short file needs just two
+    pages to agree, and a short reply inside the pages would be lost.
     """
     def edge_rows(lines: list) -> set:
         rows = [i for i, ln in enumerate(lines) if ln.strip()]
@@ -181,7 +156,6 @@ def strip_repeated_lines(pages: list) -> list:
     repeated = {line for line, n in counts.items() if n >= threshold}
     if not repeated:
         return pages
-    # Giữ nguyên số phần tử (trang chỉ có header thành "") để bookmark không lệch.
     return [
         "\n".join(ln for i, ln in enumerate(lines) if i not in rows or ln not in repeated)
         for lines, rows in zip(split, edges)
@@ -189,10 +163,10 @@ def strip_repeated_lines(pages: list) -> list:
 
 
 def split_by_toc(toc: list, pages: list) -> list:
-    """(tên, các trang) theo bookmark cấp 1; [] nếu không có bookmark.
+    """[(title, pages)] by top-level bookmark; [] when there is none.
 
-    Trang trước bookmark đầu tiên (lời tựa...) thành một phần riêng thay vì bị
-    bỏ. Bookmark không phân giải được có page_no -1 → coi như trang đầu.
+    Pages before the first bookmark become a part of their own instead of being lost.
+    A bookmark that leads nowhere has page -1 and counts as the first page.
     """
     starts = [(name, max(0, page_no - 1)) for level, name, page_no in toc if level == 1]
     if not starts:
@@ -216,98 +190,14 @@ def pdf_metadata(pdf_path: str) -> dict:
     }
 
 
-def render_cover(pdf_path: str, out_png: str) -> bool:
-    """Render trang đầu thành ảnh bìa. Trả về False nếu thất bại."""
+def render_cover(pdf_path: str) -> bytes | None:
+    """The first page as PNG; a book without a cover is better than no book."""
     try:
         with pymupdf.open(pdf_path) as doc:
-            if doc.page_count == 0:
-                return False
-            pix = doc[0].get_pixmap(dpi=150)
-            pix.save(out_png)
-        return True
-    except Exception:
-        return False
-
-
-# ---------------------------------------------------------------------------
-# Đóng gói EPUB
-# ---------------------------------------------------------------------------
-
-# CSS này cũng được nhúng nguyên văn vào file styles.css trong EPUB
-# (layout serif, tiêu đề giữa, đoạn không thụt lề theo style LN phổ biến)
-STYLE_CSS = """\
-/* ---- reading-layout: tối ưu cho máy đọc sách ---- */
-@page {
-    margin-top: 8pt;
-    margin-bottom: 8pt;
-    margin-left: 6pt;
-    margin-right: 6pt;
-}
-
-body {
-    font-family: serif;
-    line-height: 1.5;
-    margin-left: 5pt;
-    margin-right: 5pt;
-    text-align: justify;
-}
-
-p {
-    margin: 1em 0;
-    text-indent: 0;
-    text-align: justify;
-    widows: 2;
-    orphans: 2;
-}
-
-h1, h2, h3, h4 {
-    text-indent: 0;
-    line-height: 1.3;
-    margin-top: 1.2em;
-    margin-bottom: 0.6em;
-    text-align: center;
-    font-weight: bold;
-    page-break-after: avoid;
-}
-
-/* Tên bộ truyện (in nhỏ phía trên tiêu đề mỗi chương) */
-.book-title {
-    font-size: 0.9em;
-    font-weight: normal;
-    color: #666;
-    margin: 0 0 0.3em;
-    page-break-after: avoid;
-}
-
-/* Tiêu đề chương: canh giữa, cỡ lớn, đậm */
-.chapter-title {
-    font-size: 1.4em;
-    margin: 0.2em 0 1.2em;
-    page-break-after: avoid;
-}
-
-/* Trang tựa đề */
-.title-page {
-    text-align: center;
-    margin-top: 30%;
-}
-.title-page h1 {
-    font-size: 1.6em;
-    margin-bottom: 0.5em;
-}
-.title-page p {
-    font-size: 1em;
-    color: #555;
-    text-align: center;
-}
-
-/* Ảnh minh họa: co theo màn hình, không vỡ trang */
-img {
-    max-width: 100%;
-    height: auto;
-    page-break-inside: avoid;
-}
-"""
+            return doc[0].get_pixmap(dpi=150).tobytes("png")
+    except Exception as e:
+        print(f"CẢNH BÁO: không lấy được ảnh bìa: {e}")
+        return None
 
 
 def html_body(text: str) -> str:
@@ -319,8 +209,8 @@ def html_body(text: str) -> str:
     return "\n".join(paragraphs)
 
 
-def build_epub(title: str, author: str, chapters, cover_png: str | None, out_path: str) -> None:
-    """chapters: list of (tên chương, list văn bản trang)."""
+def build_epub(title: str, author: str, chapters, cover: bytes | None, out_path: str) -> None:
+    """`chapters` holds (title, pages). No CSS: the format step brings its own."""
     book = epub.EpubBook()
     book.set_identifier(str(uuid.uuid4()))
     book.set_title(title)
@@ -328,26 +218,16 @@ def build_epub(title: str, author: str, chapters, cover_png: str | None, out_pat
     if author:
         book.add_author(author)
 
-    # CSS dùng chung cho mọi trang
-    css_item = epub.EpubItem(
-        uid="style", file_name="styles.css", media_type="text/css", content=STYLE_CSS
-    )
-    book.add_item(css_item)
-
     epub_items = []
     toc = []
 
-    if cover_png and os.path.exists(cover_png):
-        with open(cover_png, "rb") as f:
-            book.set_cover("cover.png", f.read())
+    if cover:
+        book.set_cover("cover.png", cover)
         toc.append(epub.Link("cover.xhtml", "Bìa", "cover"))
 
     title_item = epub.EpubHtml(title="Tựa đề", file_name="titlepage.xhtml", lang="vi")
     author_html = f"<p>{html.escape(author)}</p>" if author else ""
-    title_item.content = (
-        f'<div class="title-page"><h1>{html.escape(title)}</h1>{author_html}</div>'
-    )
-    title_item.add_link(href="styles.css", rel="stylesheet", type="text/css")
+    title_item.content = f"<h1>{html.escape(title)}</h1>{author_html}"
     book.add_item(title_item)
     epub_items.append(title_item)
     toc.append(epub.Link("titlepage.xhtml", "Tựa đề", "titlepage"))
@@ -360,13 +240,7 @@ def build_epub(title: str, author: str, chapters, cover_png: str | None, out_pat
             lang="vi",
         )
         body = "\n".join(html_body(p) for p in pages)
-        item.content = (
-            f'<div class="title-top">'
-            f'<h2 class="book-title">{html.escape(title)}</h2>'
-            f'<h1 class="chapter-title">{html.escape(chap_title)}</h1>'
-            f'</div>\n{body}'
-        )
-        item.add_link(href="styles.css", rel="stylesheet", type="text/css")
+        item.content = f"<h1>{html.escape(chap_title)}</h1>\n{body}"
         book.add_item(item)
         epub_items.append(item)
         toc.append(epub.Link(f"{uid}.xhtml", chap_title, uid))
@@ -376,64 +250,29 @@ def build_epub(title: str, author: str, chapters, cover_png: str | None, out_pat
     book.add_item(epub.EpubNav())
 
     spine = ["nav"]
-    if cover_png and os.path.exists(cover_png):
+    if cover:
         spine.insert(0, "cover")
-    spine += epub_items  # truyền object item để ebooklib ghi đúng id trong manifest
+    spine += epub_items  # the items themselves, so ebooklib writes the ids of the manifest
     book.spine = spine
 
-    folder = os.path.dirname(os.path.abspath(out_path)) or "."
+    folder = os.path.dirname(os.path.abspath(out_path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-epub-", suffix=".epub", dir=folder)
     os.close(fd)
     try:
         epub.write_epub(tmp, book, {})
-        os.replace(tmp, out_path)
+        replace(tmp, out_path)
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        os.unlink(tmp)
         raise
 
 
-# ---------------------------------------------------------------------------
-# Logic chính
-# ---------------------------------------------------------------------------
-
-def _make_cover(pdf_path: str, out_path: str) -> str | None:
-    """Render a temporary cover PNG next to out_path; caller removes it."""
-    folder = os.path.dirname(os.path.abspath(out_path)) or "."
-    try:
-        os.makedirs(folder, exist_ok=True)
-        fd, cover_png = tempfile.mkstemp(prefix=".pdf2epub-cover-", suffix=".png", dir=folder)
-        os.close(fd)
-    except OSError:
-        return None
-    if not render_cover(pdf_path, cover_png):
-        try:
-            os.unlink(cover_png)
-        except OSError:
-            pass
-        return None
-    return cover_png
-
-
-def _remove_cover(path: str | None) -> None:
-    if not path:
-        return
-    try:
-        os.unlink(path)
-    except OSError:
-        pass
-
-
-def convert_single(pdf_path: str, out_path: str, cover: bool, title: str | None = None) -> None:
+def convert_single(pdf_path: str, out_path: str) -> None:
     meta = pdf_metadata(pdf_path)
     pages = strip_repeated_lines(extract_pages(pdf_path))
     if not any(pages):
         sys.exit(f"LỖI: '{pdf_path}' không có văn bản trích xuất được (có thể là bản scan, cần OCR).")
 
-    # Nếu PDF có bookmark, nhóm trang theo bookmark; nếu không, mỗi 20 trang một phần.
     with pymupdf.open(pdf_path) as doc:
         chapters = split_by_toc(doc.get_toc(), pages)
     if not chapters:
@@ -443,20 +282,14 @@ def convert_single(pdf_path: str, out_path: str, cover: bool, title: str | None 
             for i in range(0, len(pages), chunk)
         ]
 
-    cover_png = _make_cover(pdf_path, out_path) if cover else None
-    try:
-        build_epub(title or meta["title"], meta["author"], chapters, cover_png, out_path)
-    finally:
-        _remove_cover(cover_png)
+    build_epub(meta["title"], meta["author"], chapters, render_cover(pdf_path), out_path)
     print(f"Đã tạo: {out_path} ({len(chapters)} mục lục, {sum(1 for p in pages if p)} trang văn bản)")
 
 
-def convert_batch(directory: str, out_path: str, sort_date: bool, cover: bool) -> None:
+def convert_batch(directory: str, out_path: str) -> None:
     pdfs = list_pdfs(directory)
     if not pdfs:
         sys.exit(f"LỖI: Không tìm thấy file PDF nào trong '{directory}'.")
-    if sort_date:
-        pdfs.sort(key=lambda p: os.path.getmtime(p))
 
     stems = [os.path.splitext(os.path.basename(p))[0] for p in pdfs]
     suffix = common_suffix(stems)
@@ -477,103 +310,21 @@ def convert_batch(directory: str, out_path: str, sort_date: bool, cover: bool) -
     if not chapters:
         sys.exit("LỖI: Không có file nào trích xuất được văn bản.")
 
-    cover_png = _make_cover(pdfs[0], out_path) if cover else None
-    try:
-        build_epub(title, first_meta["author"], chapters, cover_png, out_path)
-    finally:
-        _remove_cover(cover_png)
+    build_epub(title, first_meta["author"], chapters, render_cover(pdfs[0]), out_path)
     print(f"Đã tạo: {out_path} ({len(chapters)} chương)")
 
 
-def convert_each(directory: str, series: str, sort_date: bool, cover: bool) -> None:
-    """Mỗi PDF thành 1 EPUB riêng, tên "{series} {label} - {tên chương}.epub".
-
-    Số chương và tên chương lấy từ metadata PDF gốc (có dấu tiếng Việt
-    đầy đủ), chuẩn hóa NFC: "Hồi Thứ 1 (Nhất): Tối Nhược..." →
-    "<series> 1 - Tối Nhược...". File kết truyện → "<series> Kết N".
-    Không có --series thì dùng phần đuôi chung của tên file.
-    """
-    pdfs = list_pdfs(directory)
-    if not pdfs:
-        sys.exit(f"LỖI: Không tìm thấy file PDF nào trong '{directory}'.")
-    if sort_date:
-        pdfs.sort(key=os.path.getmtime)
-
-    stems_nfc = [
-        unicodedata.normalize("NFC", os.path.splitext(os.path.basename(p))[0]) for p in pdfs
-    ]
-    raw_tail = common_suffix(stems_nfc).strip()
-    series = series or raw_tail.strip(" _-–")
-
-    for idx, pdf_path in enumerate(pdfs, start=1):
-        meta = pdf_metadata(pdf_path)
-        t = unicodedata.normalize("NFC", meta["title"] or "")
-        t = _strip_series_label(t, raw_tail) or t
-
-        m = re.match(r"^(Hồi Thứ|Phần Kết Thứ)\s*(\d+)\s*\([^)]*\)\s*:\s*(.*)$", t)
-        if m:
-            num = int(m.group(2))
-            label = f"{num}" if m.group(1) == "Hồi Thứ" else f"Kết {num}"
-            title_part = m.group(3).strip()
-        else:
-            label = f"{idx}"
-            title_part = re.sub(r"_\s+", ": ", t) or f"Phần {idx}"
-
-        book_title = f"{series} {label} - {title_part}".strip()
-        base = re.sub(r'[\\/:*?"<>|]', "", book_title)
-        base = re.sub(r"\s{2,}", " ", base).strip(" .")
-        out = os.path.join(directory, base + ".epub")
-        if os.path.lexists(out):
-            sys.exit(f"LỖI: file đã tồn tại: {out}")
-        convert_single(pdf_path, out, cover, title=book_title)
-        print(f"  → {base}.epub")
-
-
 def main(argv=None) -> None:
-    parser = argparse.ArgumentParser(
-        description="Chuyển đổi PDF thành EPUB (1 file hoặc gộp cả thư mục)."
-    )
-    parser.add_argument("input", help="File PDF hoặc thư mục chứa PDF")
-    parser.add_argument("-o", "--out", help="File EPUB đầu ra (mặc định: cùng tên .epub)")
-    parser.add_argument(
-        "--sort-date",
-        action="store_true",
-        help="Chế độ thư mục: sắp xếp theo ngày sửa thay vì tên file",
-    )
-    parser.add_argument(
-        "--each",
-        action="store_true",
-        help="Chế độ thư mục: mỗi PDF thành 1 EPUB riêng thay vì gộp chung",
-    )
-    parser.add_argument(
-        "--series",
-        default=None,
-        help="Tiền tố tên file khi dùng --each (mặc định: phần đuôi chung của tên các file PDF)",
-    )
-    parser.add_argument(
-        "--no-cover",
-        action="store_true",
-        help="Không lấy ảnh bìa từ trang đầu của PDF",
-    )
+    parser = argparse.ArgumentParser(prog="nori pdf", description=__doc__.splitlines()[0])
+    parser.add_argument("input", help="file PDF, hoặc thư mục chứa PDF để gộp thành một sách")
+    parser.add_argument("-o", "--out", help="EPUB kết quả; bỏ trống thì cùng tên với file PDF")
     args = parser.parse_args(argv)
-
-    if not os.path.exists(args.input):
-        sys.exit(f"LỖI: Không tìm thấy '{args.input}'.")
-
-    if args.out:
-        inputs = list_pdfs(args.input) if os.path.isdir(args.input) else [args.input]
-        if os.path.realpath(args.out) in {os.path.realpath(path) for path in inputs}:
-            sys.exit(f"LỖI: '{args.out}' sẽ ghi đè file đầu vào.")
-
-    if os.path.isdir(args.input):
-        if args.each:
-            convert_each(args.input, args.series, args.sort_date, not args.no_cover)
-        else:
-            if not args.out:
-                sys.exit("LỖI: Khi chuyển cả thư mục, cần chỉ định -o <file.epub>.")
-            convert_batch(args.input, args.out, args.sort_date, not args.no_cover)
-    else:
-        if not args.input.lower().endswith(".pdf"):
-            sys.exit(f"LỖI: '{args.input}' không phải file PDF.")
-        out = args.out or os.path.splitext(args.input)[0] + ".epub"
-        convert_single(args.input, out, not args.no_cover)
+    folder = os.path.isdir(args.input)
+    if not folder and not (os.path.isfile(args.input) and args.input.lower().endswith(".pdf")):
+        parser.error(f"{args.input} không phải file PDF hay thư mục")
+    if folder and not args.out:
+        parser.error("chuyển cả thư mục thì cần -o <file.epub>")
+    out = args.out or os.path.splitext(args.input)[0] + ".epub"
+    if os.path.lexists(out):
+        parser.error(f"file đã tồn tại: {out}. Chọn tên khác bằng -o")
+    (convert_batch if folder else convert_single)(args.input, out)
