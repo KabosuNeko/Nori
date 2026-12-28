@@ -373,7 +373,7 @@ class _Book:
             self.starts.append(length)
             for space, word in re.findall(r"(\s*)(\S+)", _BREAK + "".join(flow.text)):
                 chars.append(word)
-                gaps.append((_BREAK if _BREAK in space else " " if space else "-") + "-" * (len(word) - 1))
+                gaps.append((_BREAK if _BREAK in space else "\xa0" if "\xa0" in space else " " if space else "-") + "-" * (len(word) - 1))
                 length += len(word)
             for src in flow.images:
                 target = te.resolve_href(posixpath.dirname(name), src)
@@ -389,7 +389,7 @@ class _Book:
     def excerpt(self, start: int, end: int, limit: int = 160) -> str:
         start, end = max(0, start), min(end, len(self.chars))
         cut = min(end, start + limit)
-        text = "".join((" " if g != "-" else "") + c
+        text = "".join(("" if g == "-" else "[nbsp]" if g == "\xa0" else " ") + c
                        for c, g in zip(self.chars[start:cut], self.gaps[start:cut])).strip()
         return text + ("..." if cut < end else "")
 
@@ -407,7 +407,8 @@ def compare_epubs(before: str, after: str) -> dict:
     """Differences in prose, word spacing and images; {} when the books match.
 
     Splitting or joining blocks and pages is layout and passes. Losing a gap
-    between words, or gaining one inside a block, is a text change.
+    between words, gaining one inside a block, or changing a visible no-break
+    space is a text change.
     """
     a, b = _Book(before), _Book(after)
     found = collections.defaultdict(list)
@@ -425,7 +426,7 @@ def compare_epubs(before: str, after: str) -> dict:
                                 f"\n        sau:   {b.excerpt(j - 20, j2 + 20)}")
             continue
         for k, (old, new) in enumerate(zip(a.gaps[i:i2], b.gaps[j:j2])):
-            if (old != "-" and new == "-") or (old == "-" and new == " "):
+            if old != new and new != _BREAK and (old != _BREAK or new == "-"):
                 found["khoảng trắng giữa chữ bị đổi"].append(
                     f"{a.page(i + k)} -> {b.page(j + k)}\n        trước: {a.excerpt(i + k - 20, i + k + 20)}"
                     f"\n        sau:   {b.excerpt(j + k - 20, j + k + 20)}")

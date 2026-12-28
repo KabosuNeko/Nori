@@ -50,6 +50,8 @@ Không đổi dữ liệu ảnh, chỉ đổi cách hiển thị.
 
 - `max-width: 100%`, giữa trang, không cắt ngang trang: `<div class="pic"><img .../></div>`.
 - Ảnh dọc thêm class `tall` (84-90%) để vừa một trang. Biểu tượng trong dòng: class `ic`.
+- Bìa dùng đúng cách đó, không dùng SVG hay `<style>` riêng: ảnh nhỏ thì để nhỏ, kéo
+  kín màn hình sẽ mờ và bị cắt.
 - Mỗi ảnh có `alt`.
 - Ảnh có cạnh ngắn dưới 1072 px, bìa rộng dưới 1400 px, ảnh mờ, mã QR, viền trắng
   từ PDF: xem ở 100% rồi mới nêu trong câu hỏi cuối. Không kết luận chỉ từ số pixel.
@@ -83,4 +85,6 @@ dịch, người biên tập, lời người dịch và lời tác giả là ghi
 ## Dấu câu
 
 Chuẩn là “ ”, ‘ ’, … và một khoảng trắng giữa các từ. Không tự áp dụng; gom vào câu
-hỏi cuối với số chỗ và vài ví dụ.
+hỏi cuối với số chỗ và vài ví dụ. Khoảng trắng cũng là chữ: không gộp, không xóa, không
+đổi `&nbsp;` khi chưa được duyệt. Khi dựng lại trang đừng dùng `split()` hay `strip()`
+trên chữ của truyện.

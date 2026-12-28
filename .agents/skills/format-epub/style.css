@@ -1,4 +1,4 @@
-p { margin: 1.32em 0; text-indent: 0; text-align: justify; }
+p { margin: 1.32em 0; text-indent: 0; text-align: justify; overflow-wrap: break-word; }
 h1 { font-size: 1.35em; font-weight: bold; text-align: center; margin: 1.8em 0 1.2em; page-break-after: avoid; break-after: avoid; }
 h1 .num { display: block; font-size: 0.75em; font-weight: normal; margin-bottom: 0.4em; }
 h2 { font-size: 1.15em; font-weight: bold; text-align: center; margin: 1.8em 0 1.2em; page-break-after: avoid; break-after: avoid; }

@@ -33,6 +33,7 @@ Nếu skill không tự hiện, đọc thẳng file ấy rồi làm theo.
 - Ghi đè hay sửa bản gốc, hoặc bất cứ gì trong `~/Projects/Epub/_Gốc/`.
 - Dịch lại, viết lại câu, đổi tên riêng hay xưng hô khi format.
 - Đưa sách, ảnh, đoạn trích truyện hay API key vào git. Sách để trong `books/`.
+- Đọc hay in `.env`. Lệnh báo lỗi liên quan tới `.env` thì dừng và báo.
 - Push, đổi tên repo, xóa cache dịch khi chưa được yêu cầu.
 - Báo xong khi còn bước chưa kiểm tra. Chưa kiểm tra thì ghi rõ là chưa.
 

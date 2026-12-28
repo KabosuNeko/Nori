@@ -1,0 +1,105 @@
+"""Đóng gói work/ thành sau.epub rồi chạy trọn vòng kiểm tra trên chính file đó.
+
+    python kiem_tra.py books/<ten> [trang ...]
+
+trang là đường dẫn trong work/, ví dụ OEBPS/ch003.xhtml. Thêm @N để bỏ qua N phần
+tử đầu của body và chụp đoạn giữa hoặc cuối chương: OEBPS/ch003.xhtml@40.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+SCREEN = "536,724"  # half of the Poke 6 screen, same ratio
+
+
+def pack(work: Path, out: Path) -> None:
+    files = sorted(p for p in work.rglob("*") if p.is_file() and p.name != "mimetype")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        for path in files:
+            z.write(path, path.relative_to(work).as_posix())
+
+
+def shoot(book: Path, page: str, out: Path) -> bool:
+    name, _, skip = page.partition("@")
+    source = book / name
+    if not source.is_file():
+        print(f"  không có trang {name}", flush=True)
+        return False
+    if skip:
+        text = source.read_text(encoding="utf-8")
+        hide = f"<style>body > :nth-child(-n+{int(skip)}) {{ display: none; }}</style></head>"
+        source = source.with_name("_chup_" + source.name)
+        source.write_text(text.replace("</head>", hide, 1), encoding="utf-8")
+    with tempfile.TemporaryDirectory() as profile:
+        subprocess.run(["firefox", "--headless", "--no-remote", "--profile", profile, f"--window-size={SCREEN}",
+                        "--screenshot", str(out), source.as_uri()], capture_output=True, timeout=120)
+    if out.is_file() and shutil.which("magick"):
+        subprocess.run(["magick", str(out), "-colorspace", "Gray", str(out)], check=True)
+    return out.is_file()
+
+
+def touches_right_edge(shot: Path) -> bool:
+    """Ink in the last 4 px, inside the page margin: overflow, or a full-width picture."""
+    if not shutil.which("magick"):
+        return False
+    crop = subprocess.run(["magick", str(shot), "-gravity", "East", "-crop", "4x0+0+0", "+repage",
+                           "-format", "%[fx:minima]", "info:"], capture_output=True, text=True, check=True)
+    return float(crop.stdout) < 0.5
+
+
+def main() -> int:
+    folder, pages = Path(sys.argv[1]).resolve(), sys.argv[2:]
+    before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
+    pack(folder / "work", after)
+    # Old screenshots would show a package that no longer exists.
+    shutil.rmtree(shots, ignore_errors=True)
+    shots.mkdir()
+    status = {}
+
+    compare = subprocess.run([sys.executable, str(ROOT / "repair.py"), "--compare", str(before), str(after)])
+    status["So chữ và ảnh"] = "ĐẠT" if compare.returncode == 0 else "LỆCH, đọc từng chỗ ở trên"
+
+    if shutil.which("epubcheck"):
+        check = subprocess.run(["epubcheck", str(after)], capture_output=True, text=True)
+        lines = (check.stdout + check.stderr).splitlines()
+        problems = [ln for ln in lines if ln.startswith(("FATAL", "ERROR", "WARNING"))]
+        print("\n".join(problems[:30]), flush=True)
+        clean = check.returncode == 0 and not problems
+        status["EPUBCheck"] = "ĐẠT 0/0" if clean else f"CHƯA ĐẠT, {len(problems)} lỗi hoặc cảnh báo"
+    else:
+        status["EPUBCheck"] = "CHƯA CHẠY, không có lệnh epubcheck"
+
+    recorded = folder / "goc.sha256"
+    if recorded.is_file():
+        same = subprocess.run(["sha256sum", "--quiet", "-c", str(recorded)], cwd=ROOT).returncode == 0
+        status["Bản gốc không đổi"] = "ĐẠT" if same else "CHƯA ĐẠT"
+    else:
+        status["Bản gốc không đổi"] = "CHƯA KIỂM TRA, thiếu goc.sha256"
+
+    if pages and shutil.which("firefox"):
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            with zipfile.ZipFile(after) as z:
+                z.extractall(tmp)
+            done = [shoot(Path(tmp), page, shots / f"{i:02}-{Path(page).name.replace('@', '-')}.png")
+                    for i, page in enumerate(pages, 1)]
+        status["Chụp trang"] = "ĐẠT" if all(done) else "CHƯA ĐẠT"
+    else:
+        status["Chụp trang"] = "CHƯA CHỤP"
+
+    print("\nTỔNG KẾT")
+    for label, result in status.items():
+        print(f"  {label}: {result}")
+    for path in sorted(shots.iterdir()):
+        warning = " (CÓ THỂ TRÀN LỀ PHẢI)" if touches_right_edge(path) else ""
+        print(f"  phải tự mở xem: {os.path.relpath(path, ROOT)}{warning}")
+    return 0 if all(v.startswith("ĐẠT") for v in status.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

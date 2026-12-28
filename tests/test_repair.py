@@ -384,6 +384,13 @@ class TestCompare(RepairCase):
                 self.assertEqual(code, 1)
                 self.assertIn("khoảng trắng", text)
 
+    def test_lost_nbsp_does_not_match(self):
+        for a, b, expected in (("một\xa0 hai", "một hai", 1), ("một hai", "một\xa0hai", 1), ("một\xa0hai", "một&nbsp; hai", 0),
+                               ("một</p><p>\xa0</p><p>hai", "một</p><p>hai", 0)):
+            with self.subTest(b=b, a=a):
+                code, text = self.compare({"a.xhtml": page(f"<p>{a}</p>")}, {"a.xhtml": page(f"<p>{b}</p>")})
+                self.assertEqual(code, expected, text)
+
     def test_reordered_spine_does_not_match(self):
         docs = {"a.xhtml": page("<p>Một.</p>"), "b.xhtml": page("<p>Hai.</p>")}
         self.assertEqual(self.compare(docs, docs, after_kw={"spine": ["b.xhtml", "a.xhtml"]})[0], 1)

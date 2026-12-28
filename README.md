@@ -658,5 +658,6 @@ python repair.py --compare truoc.epub sau.epub      # so chữ và ảnh, lệch
 báo lỗi và không ghi file. Công cụ không tự chạy EPUBCheck.
 
 `--compare` bỏ qua khác biệt về bố cục: tách hoặc gộp đoạn, trang, đổi tên file,
-danh sách trong `<nav>`. Nó báo chữ mất, thêm, đổi, dính hoặc tách chữ, và ảnh
+danh sách trong `<nav>`. Nó báo chữ mất, thêm, đổi, dính hoặc tách chữ, mất khoảng trắng cứng
+(nbsp), và ảnh
 mất, đổi, thêm hoặc không còn hiện trên trang.
