@@ -1,23 +1,32 @@
-# Secrets — never commit API keys
+# API key
 .env
+.env.*
+!.env.example
+
+# Sách: kho ở books/Epub/, đang làm ở books/<tên>/. Có bản quyền, repo này công khai
+/books/
+*.epub
+*.azw3
+*.mobi
+*.pdf
+
+# Ảnh lấy từ sách, ảnh chụp trang
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+
+# Cache dịch
+*_cache/
 
 # Python
 __pycache__/
 *.py[cod]
 .venv/
-venv/
-*.egg-info/
+.ruff_cache/
 
-# Translation cache / output
-_cache/
-*_cache/
-*.epub
-!sample_*.epub
-
-# Dịch phẩm đã hoàn thành (không commit — lớn + bản quyền)
-Translated/
-
-# Editor / OS
+# Editor, OS, công cụ agent
 .vscode/
 .idea/
 .DS_Store

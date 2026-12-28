@@ -6,7 +6,6 @@
 #   * Tên giữ nguyên roman không dấu; MÔ TẢ + XƯNG HÔ viết tiếng Việt có dấu.
 #   * Xưng hô tiếng Việt phải nêu đủ CẢ CHIỀU:  A gọi B là gì VÀ B gọi A là gì.
 #   * Mô tả càng cụ thể càng tốt — model dựa 100% vào file này để chọn xưng hô.
-# Dùng:  python translate_epub.py truyen.epub --cast examples/cast.txt
 #
 # TIMELINE — dòng "@chRANGE" mở một giai đoạn (R = N, N-M hoặc N+, theo thứ tự
 # spine từ 1); các dòng bên dưới nó chỉ áp dụng cho khoảng chương đó. Dòng

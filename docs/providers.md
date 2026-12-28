@@ -1,80 +1,39 @@
-# Provider và vận hành
+# Provider
 
-## Provider
-
-|provider|API|Key trong `.env`|
+|provider|Model mặc định|Key trong `.env`|
 |---|---|---|
-|`openrouter` (mặc định)|OpenAI-compat|`OPENROUTER_API_KEY_n`|
-|`deepseek`|api.deepseek.com|`DEEPSEEK_API_KEY_n`|
-|`opencode`|`opencode.ai/inference/openai/v1/chat/completions` (pay-as-you-go)|`OPENCODE_API_KEY_n` (`oc_sk_...`)|
-|`opencode-go`|`opencode.ai/inference/go/openai/v1/chat/completions` (gói Go)|`OPENCODE_API_KEY_n`|
+|`openrouter` (mặc định)|`deepseek/deepseek-v4.1-flash`|`OPENROUTER_API_KEY_1`, `_2`, ...|
+|`deepseek`|`deepseek-flash`, cũng là V4.1-Flash|`DEEPSEEK_API_KEY_1`, `_2`, ...|
 
-- KHÔNG failover giữa backend (không còn backend local; Ollama đã bị bỏ).
-- Model default: OR `deepseek/deepseek-v4.1-flash` (build V4.1 mới nhất, nhận đủ
-  sampling param script gửi, có `:batch`), DeepSeek official `deepseek-flash`
-  (= cùng V4.1-Flash; tên cũ `deepseek-v4-flash`/`deepseek-chat` là alias cho
-  build đã retire — đừng dùng), OpenCode `deepseek-v4.1-flash` (model ID không
-  có tiền tố `opencode-go/`; danh sách công khai ở
-  `https://opencode.ai/inference/go/v1/models`).
-- OpenCode Console: key tạo ở Console (Account > Personal API keys, permission
-  Models only là đủ). Model `*-free` **chỉ chạy trong OpenCode**, script gọi sẽ
-  bị 403 — dùng model trả phí/Go. Payload OpenCode là OpenAI-compat tối giản
-  (`_opencode_payload`, không gửi `provider`/`reasoning`/SAMPLE_PARAMS của OR;
-  chỉ gửi thêm `reasoning_effort: none` cho dòng `deepseek-v4.1-flash` đã test,
-  model khác bỏ field để tránh 400 vì bộ effort khác nhau); header có
-  `x-opencode-session` ổn định cho routing/prompt cache. Go không có batch API
-  cho script (`--batch` chỉ OR).
-  `--opencode-delay` (mặc định 0) pace request. Usage Go: `cost` = 0, còn
-  `list_cost`/`allowance` được cộng vào `USAGE` và ghi vào manifest.
-- Đổi default model thì đo trước: `--list-models` (giá live, không cần key) +
-  A/B một chương bằng `.qa.json` của chính script, đừng đổi theo cảm giác.
-- Model bật thinking mặc định trả content rỗng → payload PHẢI tắt:
-  `"reasoning": {"enabled": false}` (OpenRouter) / `"thinking": {"type":
-  "disabled"}` (DeepSeek) / `"reasoning_effort": "none"` (OpenCode; đã test live
-  với `opencode-go/deepseek-v4.1-flash`: output token giảm ~8x, 76s → 32s trên
-  benchmark 2 chương). Đã có sẵn trong `_*_payload`.
-- OR khoá cứng endpoint (`StreamLake`, `allow_fallbacks: false`) để provider swap
-  giữa chừng không đổi context/quality: `--or-provider`, `--no-or-lock`.
-- Nhiều key: `_collect_env_keys` (`_1`, `_2`, ...), 429 → xoay key. Mọi state
-  chung (idx key) bọc `_KEY_LOCK` — `--parallel` > 1 có nhiều thread cùng gọi.
-- Thêm provider mới: (1) URL + model default, (2) collect + rotate key, (3)
-  `_translate_<name>()`, (4) nhánh trong `translate()`, (5) delay xuyên
-  `translate_chunk`/`translate_document`/`translate_text`, (6) `--<name>-delay` +
-  `choices` + model default trong `main()`.
-- Đổi model: lấy từ `GET https://openrouter.ai/api/v1/models`, ưu tiên ctx ≥ 120K
-  và chất lượng dịch tốt.
+- Không tự đổi provider: máy chủ khác đổi giọng văn giữa sách. `openrouter` còn khóa đúng một máy chủ,
+  `OPENROUTER_HOST` trong `nori/model.py`, hiện là `deepinfra/fp8`. Tên này khớp cả bản flex và priority của
+  nó, nên request gửi kèm `service_tier: "default"` để chỉ dùng bản thường
+  ([tài liệu OpenRouter](https://openrouter.ai/docs/guides/routing/provider-selection)).
+- Máy chủ bị khóa ngừng phục vụ model thì lần chạy dừng ở lỗi 404 đầu tiên và nói đổi ở dòng nào. Chọn máy chủ
+  khác thì dịch thử một chương trước. `--no-or-lock` để OpenRouter tự chọn, mỗi lượt gọi có thể một nơi.
+- Nhiều key: hết lượt, hết tiền hoặc bị từ chối thì sang key kế. Hết sạch key thì cả lần chạy dừng ngay.
+- Suy luận (reasoning) phải tắt trong request: nó ăn hết phần trả lời và có thể trả về chữ rỗng.
+- Thêm provider: một mục trong `PROVIDERS`, và nhánh tắt suy luận trong `request_body()`.
 
-## Vận hành
+## Thông số đã đo, đừng chỉnh theo cảm giác
 
-- Cloud free tier giới hạn RPM/TPM/RPD: `--<name>-delay` để pace + nhiều key
-  round-robin. Đừng chạy nhiều provider song song cùng một key.
-- Kiểm tra 1 dòng trước khi chạy cả quyển: `--text "Hello world"`.
-- DeepSeek official có context caching tự động (prefix, tính theo cache hit):
-  system prompt (rules + static cast + instructions) là prefix ỔN ĐỊNH giữa các
-  chunk VÀ giữa các chương nên phần đó rẻ; `ctx` (memory, glossary theo chunk,
-  anchors, cast/POV động, continuity) và cast hint nằm trong message user nên
-  KHÔNG được cache — đừng đưa chúng trở lại system prompt.
-- Fallback per-block (`translate_chunk` khi JSON fail hết retry) nối `ctx` vào
-  fallback system để không mất glossary/memory/anchors; `translate_img_attrs`
-  nhận `glossary_text` để scope glossary cho alt/title.
-- Chi phí mỗi quyển: QA tự động +1 call/chương (gần gấp đôi input), và mỗi chương
-  có lỗi HIGH +1 lượt dịch lại. Chạy lại loạt dài mà không cần QA thì
-  `--no-qa-chapter`; chỉ tắt sửa lỗi thì `--no-qa-fix`; QA rẻ thì `--qa-model`.
-- `--batch` (OpenRouter Batch API, rẻ ~50-70%): `_prepare_document()` dựng request,
-  `batch_submit()` gửi MỘT batch cho cả quyển, `batch_wait()` poll tới trạng thái
-  cuối rồi map `custom_id` (`"<plan>:<chunk>"`) về từng chương; chunk không có
-  kết quả dùng được thì dịch lại bằng API sync (không bao giờ để mất chương).
-  Body phải giữ thứ tự `endpoint, model, [provider], requests` — API stream-parse
-  và trả 400 nếu `requests` đứng trước. `provider.only` có thể 404 (host không
-  phục vụ `:batch`) → tự submit lại không pin. QA/vòng sửa lỗi vẫn chạy sync.
-  Model phải có biến thể `:batch` (`deepseek-v4-flash-0731` KHÔNG có;
-  `deepseek/deepseek-v4.1-flash` và `z-ai/glm-5.3-flash` thì có) —
-  `batch_model_hint()` in gợi ý khi thiếu.
-- Đường sync và đường batch phải dùng chung `_prepare_document()`,
-  `apply_translations()`, `finish_document()`, `qa_and_fix_chapter()` — sửa một
-  đường thì đường kia tự đúng, đừng fork logic.
-- **Output token là phần đắt nhất** (giá output gấp 5-70 lần input) → khi đổi
-  model phải so giá OUTPUT. DeepSeek official tính peak gấp đôi off-peak (peak =
-  01:00-04:00 + 06:00-10:00 UTC, T2-T6) → `is_deepseek_peak()` cảnh báo lúc chạy.
-  `USAGE` + `usage_summary()` đếm token/tiền thật của cả run (OpenRouter trả
-  `usage.cost`); đừng bỏ accounting này khi sửa backend.
+|Thông số|Giá trị|Vì sao|
+|---|---|---|
+|Từ nguồn mỗi lượt gọi|2.500; `deepseek` 2.000|DeepSeek chỉ trả tối đa 8.192 token, dài hơn là bị cắt|
+|Ký tự mỗi lượt gọi|16.000|chặn trên cho nguồn không có khoảng trắng|
+|Token trả lời|12.000|đủ cho 2.500 từ nguồn|
+|`temperature`, `top_p`, `frequency_penalty`|0,38; 0,88; 0,05|giữ giọng đều trong bản dịch dài|
+|`temperature` khi QA|0,1|kết luận ổn định|
+|Nghỉ giữa các lượt gọi|1 giây; `deepseek` 0|giới hạn lượt gọi của OpenRouter|
+
+## Chi phí
+
+- Giá phần trả lời cao gấp nhiều lần phần gửi: so model thì so giá output. Bảng giá:
+  <https://openrouter.ai/api/v1/models>. `deepinfra/fp8` tháng 12/2026: 0,14 USD gửi, 0,42 USD nhận cho mỗi
+  triệu token.
+- `deepseek` đắt gấp đôi trong giờ cao điểm: 08:00-11:00 và 13:00-17:00 giờ Việt Nam, thứ Hai tới thứ Sáu.
+- QA thêm một lượt gọi mỗi chương, gửi lại cả bản gốc lẫn bản dịch.
+- Nhắc xưng hô trước từng lời thoại chiếm khoảng hai phần ba chữ gửi đi ở truyện nhiều hội thoại
+  (một bản trích 3 chương: 451 nghìn ký tự, còn 170 nghìn nếu dùng `--hint-once-per-chunk`). Thử thật một
+  chương nhiều hội thoại, mỗi kiểu một lần: xưng hô đúng 46/49 lời thoại ở cả hai, tiền 0,021 so với 0,007 USD.
+  Một chương chưa đủ để đổi mặc định.
