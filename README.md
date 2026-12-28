@@ -12,21 +12,17 @@ Dành cho sách bạn có quyền dùng, để đọc cá nhân. Sách không ba
 
 ## Cài đặt
 
-Cần Python 3.10 trở lên.
+Cần [uv](https://docs.astral.sh/uv/getting-started/installation/); nó tự lo Python 3.14 và thư viện.
 
 ```bash
-python -m venv .venv
-```
-
-```bash
-.venv/bin/pip install -r requirements.txt
+uv sync
 ```
 
 Để dịch, chép `.env.example` thành `.env` rồi điền key của [OpenRouter](https://openrouter.ai/settings/keys)
 hoặc [DeepSeek](https://platform.deepseek.com/api_keys). Chỉ format thì không cần key.
 
 Để format, cài thêm `epubcheck`, `firefox` và ImageMagick (`magick`); thiếu cái nào thì bước kiểm tra
-tương ứng được ghi là chưa chạy. Chuyển PDF cần thêm `pip install pymupdf ebooklib`.
+tương ứng được ghi là chưa chạy. Chuyển PDF cần thêm `uv sync --extra pdf`.
 
 ## Bắt đầu
 
@@ -48,7 +44,7 @@ chương dịch thật, giá tháng 12/2026). Số thật nằm ở dòng `Usage
 |Chỗ|Là gì|
 |---|---|
 |`.agents/skills/`|quy trình dịch và quy trình format mà agent làm theo|
-|`nori/`|công cụ agent gọi: `python -m nori`|
+|`nori/`|công cụ agent gọi: `uv run nori`|
 |`examples/`|mẫu glossary, cast, instructions|
 |`docs/`|luật và lý do, cho người sửa code|
 |`tests/`|test, không cần mạng hay key|

@@ -1,4 +1,0 @@
-beautifulsoup4>=4.12
-
-# Chỉ cho lệnh pdf:
-#   pip install pymupdf ebooklib
