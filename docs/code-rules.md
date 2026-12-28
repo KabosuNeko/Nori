@@ -55,6 +55,9 @@ Luôn đúng, kể cả khi không mở file nào ở trên:
   `[[i]]...[[/i]]` trước khi gửi, khôi phục sau. Toàn bộ format inline phụ thuộc
   nó; đừng đổi cách này. Nếu nguồn chứa `[[`/`]]` thật, chúng được escape sang
   PUA (`_LIT_*`) rồi khôi phục — đừng quay lại kiểu bỏ protect (mất `<img>/<br>`).
+- `normalize_inline_styles()`: chạy một lần ngay sau `read_epub`, đổi `<span style>`
+  nghiêng/đậm thành `<i>`/`<b>` và bỏ span chỉ đặt cỡ chữ. Token không mang `style`,
+  bỏ bước này là mất sạch chữ nghiêng của sách viết theo kiểu đó.
 - `ATOMIC_TAGS` (`br`, `img`, `svg`, `audio`, ...) đi qua placeholder mờ
   `[[#N tag]]`, rồi `rewrite_block()` gắn lại NGUYÊN node gốc — model không thể
   xoá hay sửa `src`, và attribute nó không thấy vẫn còn (placeholder bị bỏ sót →

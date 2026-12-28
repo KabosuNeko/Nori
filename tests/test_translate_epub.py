@@ -23,6 +23,42 @@ import eval_model
 import translate_epub as te
 
 
+class TestInlineStyles(unittest.TestCase):
+    """Italics written as <span style> must reach the model as a token."""
+
+    def run_on(self, body):
+        book = {"entries": {"a.html": f"<html><body>{body}</body></html>".encode()}, "spine": ["a.html"]}
+        changed = te.normalize_inline_styles(book)
+        return changed, book["entries"]["a.html"].decode()
+
+    def test_italic_and_bold_spans_become_tags(self):
+        changed, out = self.run_on(
+            '<p><span style=" font-size: 1em;">I paid for </span><span style=" font-style: italic; font-size: 1em;">it'
+            '</span><span style="font-size: 1em;">.</span></p><p><span style="font-weight: 700">Hi <span style="font-style:'
+            'oblique">you</span></span></p>')
+        self.assertEqual(changed, 1)
+        self.assertIn("<p>I paid for <i>it</i>.</p><p><b>Hi <i>you</i></b></p>", out)
+
+    def test_drop_cap_joins_its_word_and_meaningful_spans_stay(self):
+        _, out = self.run_on('<p><span style="font-weight: bold; font-size: 2.4em">L</span><span style="font-size: .8em">'
+                             'IFE</span> <span class="x" style="font-style: italic">a</span></p>')
+        self.assertIn('<p>LIFE <span class="x"><i>a</i></span></p>', out)
+
+    def test_page_without_inline_styles_is_untouched(self):
+        body = '<p><span class="x">a</span> <i>b</i><br/></p>'
+        changed, out = self.run_on(body)
+        self.assertEqual((changed, out), (0, f"<html><body>{body}</body></html>"))
+
+    def test_italic_survives_translation(self):
+        _, out = self.run_on('<p><span style="font-style: italic">Why?</span></p>')
+        p = BeautifulSoup(out, "html.parser").p
+        table = {}
+        text, _ok = te.protect_inline(p.decode_contents(), table)
+        self.assertEqual(text, "[[i]]Why?[[/i]]")
+        te.rewrite_block(p, text.replace("Why?", "Sao?"), table)
+        self.assertEqual(str(p), "<p><i>Sao?</i></p>")
+
+
 class TestInlineProtect(unittest.TestCase):
     def test_roundtrip(self):
         inner = "Hello <i>world</i>, <b>bold</b> end."

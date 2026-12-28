@@ -1142,6 +1142,38 @@ def _esc_attr(value) -> str:
             .replace("[", "&#91;").replace("]", "&#93;"))
 
 
+def normalize_inline_styles(book: dict) -> int:
+    """Turn <span style> italics and bold into <i>/<b>, in memory, before translation.
+
+    Tokens carry no style attribute, so emphasis written this way would vanish,
+    and spans that only set a size would each cost the model a token pair.
+    Done once on load so every path (sync, batch, QA, lint, memory) compares
+    the same source. Returns the number of pages changed.
+    """
+    changed = 0
+    for name in dict.fromkeys(book["spine"]):
+        data = book["entries"].get(name)
+        if data is None or not re.search(rb"<span\b[^>]*\sstyle\s*=", data, re.IGNORECASE):
+            continue
+        soup = BeautifulSoup(data, "html.parser")
+        for span in soup.find_all("span", style=True):
+            style = span.attrs.pop("style").lower()
+            italic = re.search(r"font-style\s*:\s*(?:italic|oblique)", style)
+            # A one-letter bold span is a drop cap, not emphasis.
+            bold = re.search(r"font-weight\s*:\s*(?:bold|[6-9]00)", style) and len(span.get_text(strip=True)) > 1
+            for tag in [t for t, on in (("i", italic), ("b", bold)) if on]:
+                inner = soup.new_tag(tag)
+                for child in list(span.contents):
+                    inner.append(child)
+                span.append(inner)
+            if not span.attrs:
+                span.unwrap()
+        soup.smooth()
+        book["entries"][name] = str(soup).encode("utf-8")
+        changed += 1
+    return changed
+
+
 def protect_node(node, table: dict) -> str:
     """Recursively convert one DOM node into text with inline tokens.
 
@@ -3567,6 +3599,7 @@ def main():
         print(f"Applied reading layout CSS to {n_css} stylesheet(s){vert_note}. Wrote {out}.")
         return
 
+    normalize_inline_styles(book)
     src = args.src or book.get("lang") or "en"
     dst = args.dst or "vi"
     args.src, args.dst = src, dst

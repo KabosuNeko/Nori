@@ -40,7 +40,7 @@
 
 [GIỮ NGUYÊN]
 - Số, đơn vị, tiền tệ, ký hiệu, mã, địa chỉ, công thức: giữ nguyên.
-- Dấu câu hội thoại dùng kiểu Việt ("..."), không dùng 「」 hay “...” của bản gốc.
+- Dấu câu hội thoại dùng ngoặc cong “...” và ‘...’, không dùng 「」 hay ngoặc thẳng "...".
 - Không dịch: chú thích của nhà xuất bản ở trang bản quyền, tên file, URL.
 
 [CẤM]
