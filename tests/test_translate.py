@@ -164,27 +164,59 @@ class TestAnswers(unittest.TestCase):
             with self.subTest(answer):
                 self.assertEqual(translate.parse_answer(answer, sources), wanted)
 
-    def ask(self, *answers, notes=""):
-        replies = iter(answers)
+    def ask(self, *answers, notes="", sources=("Hello",), tail=""):
+        """translate_chunk() against these answers; the last one is repeated."""
+        replies = list(answers)
 
         def reply(*args, **options):
             self.asked.append(args)
-            answer = next(replies)
+            answer = replies.pop(0) if len(replies) > 1 else replies[0]
             if isinstance(answer, Exception):
                 raise answer
-            return answer
+            return answer(json.loads(args[2])["b"]) if callable(answer) else answer
         self.asked = []
-        with mock.patch.object(translate.model, "ask", reply), mock.patch("time.sleep"), mock.patch("sys.stderr"):
-            return translate_chunk(Backend(), "SYSTEM", "PLAIN", ["Hello"], notes)
+        with mock.patch.object(translate.model, "ask", reply), mock.patch("time.sleep") as self.sleep, mock.patch("sys.stderr"):
+            return translate_chunk(Backend(), "SYSTEM", "PLAIN", list(sources), notes, tail)
 
-    def test_block_by_block_keeps_the_notes(self):
-        self.assertEqual(self.ask(*["not json"] * 4, "Xin chào", notes="GLOSSARY: x"), ["Xin chào"])
+    @staticmethod
+    def echo(blocks):
+        return json.dumps({"t": ["[VI] " + block for block in blocks]})
+
+    def test_a_network_failure_waits_longer_each_time_and_is_never_sent_block_by_block(self):
+        with self.assertRaisesRegex(BackendError, "HTTP 503"):
+            self.ask(BackendError("HTTP 503"), sources=["One.", "Two."])
+        self.assertEqual({args[1:] for args in self.asked}, {("SYSTEM", translate.request_text(["One.", "Two."]))})
+        waits = [call.args[0] for call in self.sleep.mock_calls]
+        self.assertEqual(len(waits), len(self.asked) - 1)
+        self.assertEqual(waits, sorted(set(waits)))
+        self.assertGreaterEqual(sum(waits), 60)
+        self.assertEqual(self.ask(BackendError("HTTP 503"), self.echo), ["[VI] Hello"])
+
+    def test_bad_json_halves_the_chunk_and_keeps_order_and_context(self):
+        sources = [HINT_PREFIX + "Rule] “One.”", "Two[[#0 br]] two.", "Three.", "“Four.”"]
+        out = self.ask("not json", self.echo, notes="GLOSSARY: x", sources=sources, tail="đoạn trước")
+        self.assertEqual(out, ["[VI] “One.”", "[VI] Two[[#0 br]] two.", "[VI] Three.", "[VI] “Four.”"])
+        sent = [json.loads(args[2]) for args in self.asked]
+        self.assertEqual([len(request["b"]) for request in sent], [4, 2, 2])
+        self.assertEqual(sent[1]["b"], sources[:2])
+        self.assertIn("đoạn trước", sent[1]["ctx"])
+        # The second half starts from what the first one ended with, in both languages.
+        self.assertEqual(sent[2]["b"][0], CONTEXT_PREFIX + "Two  two.] Three.")
+        self.assertIn("“One.” [VI] Two two.", sent[2]["ctx"])
+        self.assertIn("GLOSSARY: x", sent[2]["ctx"])
+        self.assertNotIn("đoạn trước", sent[2]["ctx"])
+        # With one hint per request the second half would have lost it.
+        self.assertEqual(sent[2]["b"][1], HINT_PREFIX + "Rule] “Four.”")
+
+    def test_a_single_block_is_asked_for_without_json_and_keeps_the_notes(self):
+        self.assertEqual(self.ask("not json", "Xin chào", notes="GLOSSARY: x"), ["Xin chào"])
+        self.assertEqual(len(self.asked), 2)
         self.assertTrue(self.asked[-1][1].startswith("PLAIN") and "GLOSSARY: x" in self.asked[-1][1])
 
     def test_failure_is_raised_and_never_becomes_the_source_text(self):
         for last in (BackendError("HTTP 403"), ""):
             with self.assertRaises(BackendError):
-                self.ask(*["not json"] * 4, last)
+                self.ask("not json", last)
 
     def test_unusable_backend_is_not_asked_again(self):
         with self.assertRaises(BackendUnusable):

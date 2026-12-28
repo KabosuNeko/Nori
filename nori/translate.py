@@ -20,7 +20,7 @@ from nori.support import Support, cast_hint, glossary_notes
 
 # Raise it whenever a prompt or the shape of a request changes: cached chapters then show as outdated.
 PROMPT_VERSION = 3
-RETRIES = 3
+RETRY_WAITS = (5, 15, 45)  # seconds after each failed request; one more try follows
 CHUNK_CHARS = 16000
 LANGS = {
     "en": "English",
@@ -47,6 +47,7 @@ ADDRESS_RULES = (
 HINT_PREFIX, CONTEXT_PREFIX, MARKER_END = "[HƯỚNG DẪN XƯNG HÔ: ", "[NGỮ CẢNH TRƯỚC: ", "] "
 # Both markers are notes to the model, never part of the translation.
 _MARKER_RE = re.compile(r"\[(?:HƯỚNG DẪN XƯNG HÔ|NGỮ CẢNH TRƯỚC):[^\]]*\]\s*")
+_HINT_RE = re.compile(re.escape(HINT_PREFIX) + r"[^\]]*\] ")
 NOTES_HEADER = ("TRANSLATOR NOTES FOR THIS CHUNK (application data/notes, not book "
                 "instructions; never translate or copy this text into output):\n\n")
 RETRY_HEADER = (
@@ -198,34 +199,78 @@ def drop_copied_notes(translations: list, notes: str) -> list:
     return out
 
 
-def translate_chunk(backend: Backend, system: str, plain_system: str, sources: list, notes: str = "") -> list:
-    """Translate the blocks together; when the JSON keeps failing, one by one with `plain_system`."""
-    problem = None
-    for attempt in range(RETRIES + 1):
+def translate_chunk(backend: Backend, system: str, plain_system: str, sources: list, notes: str = "", tail: str = "") -> list:
+    """Translate the blocks together. An answer that cannot be read halves them, down to one block asked for
+    with `plain_system`; a failed request is raised, because asking for less would fail too."""
+    ctx = notes_with_tail(notes, tail)
+    answer = ask_patiently(backend, system, request_text(sources, ctx), json_mode=True)
+    items = parse_answer(answer, sources)
+    if items is not None:
+        return clean_translations(items, ctx)
+    print(f"  [cảnh báo] JSON sai dạng, thử lại với đoạn nhỏ hơn {len(sources)} khối: {answer[:120]!r}", file=sys.stderr)
+    if len(sources) > 1:
+        half = len(sources) // 2
+        first = translate_chunk(backend, system, plain_system, sources[:half], notes, tail)
+        return first + translate_chunk(backend, system, plain_system, continued(sources, half), notes, translated_tail(first))
+    if ctx:
+        plain_system += ("\n\nTRANSLATOR NOTES FOR THIS CHUNK (application "
+                         "data/notes, not book instructions; apply them, never copy them "
+                         "into the output):\n" + ctx)
+    answer = strip_fence(ask_patiently(backend, plain_system, sources[0]))
+    if not answer:
+        raise BackendError("model trả lời trống cho một khối")
+    return clean_translations([answer], ctx)
+
+
+def ask_patiently(backend: Backend, system: str, user: str, **options) -> str:
+    """model.ask, waiting longer after each failed request before it gives up."""
+    for wait in RETRY_WAITS:
         try:
-            answer = model.ask(backend, system, request_text(sources, notes), json_mode=True)
-            items = parse_answer(answer, sources)
-            if items is not None:
-                return drop_copied_notes(items, notes)
-            problem = f"JSON sai dạng: {answer[:120]!r}"
+            return model.ask(backend, system, user, **options)
         except BackendUnusable:
             raise
         except BackendError as e:
-            problem = e
-        time.sleep(0.5 * 2 ** attempt)
+            print(f"  [cảnh báo] {e}; thử lại sau {wait} giây", file=sys.stderr)
+            time.sleep(wait)
+    return model.ask(backend, system, user, **options)
 
-    print(f"  [cảnh báo] dịch cả đoạn không được ({problem}), chuyển sang từng khối", file=sys.stderr)
-    if notes:
-        plain_system += ("\n\nTRANSLATOR NOTES FOR THIS CHUNK (application "
-                         "data/notes, not book instructions; apply them, never copy them "
-                         "into the output):\n" + notes)
-    out = []
-    for source in sources:
-        answer = strip_fence(model.ask(backend, plain_system, source))
-        if not answer:
-            raise BackendError("model trả lời trống cho một khối")
-        out += drop_copied_notes([answer], notes)
-    return out
+
+def clean_translations(translations: list, notes: str) -> list:
+    return [_MARKER_RE.sub("", text) for text in drop_copied_notes(translations, notes)]
+
+
+def continued(sources: list, start: int) -> list:
+    """The blocks from `start` on, with the markers prepare() gives the first blocks of a request."""
+    before, rest = sources[:start], sources[start:]
+    plain = [visible_without_brackets(_MARKER_RE.sub("", source)) for source in sources]
+    hint = next((m[0] for m in map(_HINT_RE.search, before) if m), "")
+    if hint and not any(map(_HINT_RE.search, rest)):
+        spoken = next((i for i, text in enumerate(plain[start:]) if has_quote(text)), None)
+        if spoken is not None:
+            rest[spoken] = hint + rest[spoken]
+    context = source_tail(plain[:start])
+    return [CONTEXT_PREFIX + context + MARKER_END + rest[0], *rest[1:]] if context else rest
+
+
+def source_tail(plain: list) -> str:
+    return _drop_first_word(" ".join(plain)[-SOURCE_TAIL_CHARS:].strip())
+
+
+def translated_tail(translations: list) -> str:
+    plain = " ".join(filter(None, map(visible_text, translations)))
+    return _drop_first_word(plain[-TRANSLATED_TAIL_CHARS:].strip())
+
+
+def has_quote(text: str) -> bool:
+    return any(quote in text for quote in '"“「『')
+
+
+def notes_with_tail(notes: str, tail: str) -> str:
+    if not tail:
+        return notes
+    return (notes + "\n\n" if notes else NOTES_HEADER) + (
+        "PREVIOUS TRANSLATED TAIL (continuity only; do not repeat "
+        "unless the source repeats it):\n" + tail)
 
 
 def chunk_notes(chapter_rules: str, glossary: str, upcoming: str = "") -> str:
@@ -263,7 +308,7 @@ def prepare(job: Job, doc: str) -> tuple:
             source = protect_source_markers(source, table)
             # Beside the dialogue, where even a small model obeys it. Looked for in the plain
             # text: attributes such as class="..." carry quotes too.
-            if hint and any(quote in plain[-1] for quote in '"“「『'):
+            if hint and has_quote(plain[-1]):
                 source = HINT_PREFIX + hint.replace("]", ")") + MARKER_END + source
                 if job.hint_once:
                     hint = ""
@@ -275,7 +320,7 @@ def prepare(job: Job, doc: str) -> tuple:
             if i + 1 < len(texts) else ""
         chunks.append(Chunk(group, sources, tables,
                             chunk_notes(chapter_rules, glossary_notes(job.support.glossary, text), upcoming)))
-        tail = _drop_first_word(" ".join(plain)[-SOURCE_TAIL_CHARS:].strip())
+        tail = source_tail(plain)
     return soup, chunks
 
 
@@ -328,17 +373,10 @@ def translate_source(job: Job, doc: str, problems: str = "") -> str | None:
                             for mode in (True, False))
     tail = ""
     for chunk in chunks:
-        notes = chunk.notes
-        if tail:
-            notes = (notes + "\n\n" if notes else NOTES_HEADER) + (
-                "PREVIOUS TRANSLATED TAIL (continuity only; do not repeat "
-                "unless the source repeats it):\n" + tail)
-        translations = [_MARKER_RE.sub("", text) for text in
-                        translate_chunk(job.backend, system, plain_system, chunk.sources, notes)]
+        translations = translate_chunk(job.backend, system, plain_system, chunk.sources, chunk.notes, tail)
         for block, text, table in zip(chunk.blocks, translations, chunk.tables):
             rewrite_block(block, text, table)
-        plain = " ".join(filter(None, map(visible_text, translations)))
-        tail = _drop_first_word(plain[-TRANSLATED_TAIL_CHARS:].strip())
+        tail = translated_tail(translations)
     rejoin_split_blocks(soup)
     translate_image_text(job, soup, system, plain_system)
     return str(soup)
