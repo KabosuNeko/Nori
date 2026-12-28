@@ -44,7 +44,8 @@ tự biết thì ghi mốc ngay lúc xảy ra bằng `nori mark`, đúng chỗ c
      kết, hay có bản dài hơn cùng tên thì đây là **bản trích**; không chắc thì đưa vào lần hỏi một.
 2. **Hiểu truyện.** Làm theo [read-the-book.md](read-the-book.md), ghi `books/<ten>/boi-canh.md`.
 3. **Soạn file hỗ trợ** `glossary.txt`, `cast.txt`, `instructions.txt` từ `boi-canh.md`, theo
-   [support-files.md](support-files.md). Tập sau của một bộ thì bắt đầu từ file của tập trước. Rồi soi glossary:
+   [support-files.md](support-files.md). Tập sau của một bộ thì bắt đầu từ file của tập trước. Trong `cast.txt`, người
+   kể và từng nhân vật chính phải có luật cho lúc **nói một mình hoặc nghĩ trong đầu**. Rồi soi glossary:
 
    ```bash
    .venv/bin/python -m nori terms books/<ten>
@@ -105,14 +106,21 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
    .venv/bin/python -m nori translate books/<ten>/goc.epub --lint
    ```
 
-2. **Đọc báo cáo QA** `goc_vi_cache/*.qa.json`. Đây là ý của model, sai khoảng một nửa. Với từng lỗi `HIGH`:
+2. **Đọc báo cáo QA** `goc_vi_cache/*.qa.json`. Đây là ý của model: báo sai khoảng một nửa, và **không bắt được xưng
+   hô đáng tin**. Lần thử thật nó báo 0 lỗi xưng hô ở chương có 3 lỗi. Báo cáo sạch không thay cho bước 3. Với từng
+   lỗi `HIGH`:
    - `quote_found: false` là câu trích không có trong chương: bỏ qua.
    - Mở câu gốc và câu dịch, xét theo `cast.txt`. Loại các phát hiện sai hay gặp: bắt lời kể ("tôi nói") phải đổi
      như lời thoại, chê viết hoa đầu câu, đòi xưng hô lịch sự với nhân vật cố ý thô lỗ, tự nói "không phải lỗi".
    - Phát hiện đúng thì xử lý theo bảng Ranh giới: tự sửa đại từ trong ngoặc kép, còn lại đưa vào bảng hỏi cuối.
-3. **Đọc đối chiếu** gốc và dịch ở đầu, giữa, cuối sách: xưng hô từng cặp, tên riêng, đoạn sót, giọng kể. Tìm thêm
-   câu bị động thiếu "được" hay "bị", và thuật ngữ, thành ngữ dịch từng chữ.
-4. Xong cả ba thì ghi mốc:
+3. **Rà xưng hô từng lời thoại, cả cuốn**, không chỉ đầu, giữa, cuối. Đi từng chương, mở `goc-txt/NNN.txt` cạnh
+   file `.html` trong cache. Mỗi lời thoại của các cặp chính: ai nói với ai, rồi so với `cast.txt`, cả hai chiều. Hay
+   sai nhất ở: tin nhắn, lúc cãi nhau, câu nói một mình, nói về người đang đứng đó ở ngôi ba, và ngay sau khi quan hệ
+   đổi. Ghi `books/<ten>/xung-ho.md`: mỗi chương một dòng, số lời thoại đã rà và các chỗ sai. Chương chưa có dòng là
+   chương chưa rà.
+4. **Đọc đối chiếu** gốc và dịch ở đầu, giữa, cuối sách: tên riêng, đoạn sót, giọng kể, câu bị động thiếu "được" hay
+   "bị", thuật ngữ và thành ngữ dịch từng chữ.
+5. Xong cả bốn, và `xung-ho.md` đủ mọi chương, thì ghi mốc:
 
    ```bash
    .venv/bin/python -m nori mark books/<ten> reviewed

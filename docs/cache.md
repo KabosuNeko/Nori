@@ -30,4 +30,5 @@ nếu số khối lệch, một lượt cho mỗi bản dịch. Bản mới ch�
 Các loại còn lại (glossary, độ dài, dấu câu cuối, văn máy) chỉ là nghi vấn.
 
 QA bằng model không bao giờ sửa bản dịch. Trên 20 lỗi HIGH đã lưu của một bản trích, đọc lại thấy khoảng 6
-đúng, 11 sai; khi còn tự sửa, nó từng đổi cả "tôi" của lời kể.
+đúng, 11 sai; khi còn tự sửa, nó từng đổi cả "tôi" của lời kể. Lần chạy thật với `deepinfra/fp8` nó không báo lỗi
+xưng hô nào ở một chương có 3 lỗi, nên việc rà xưng hô là của agent.
