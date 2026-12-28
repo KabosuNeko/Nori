@@ -14,7 +14,7 @@ from nori.files import write_json, write_text
 
 class TestRetire(BookCase):
     def test_every_file_of_the_chapter_moves_and_nothing_else(self):
-        cache = self.dir / "goc_vi_cache"
+        cache = self.dir / "source_vi_cache"
         mine = {"a.x" + e for e in (".html", ".qa.json", ".lint.json", ".qa_state.json", ".pre-fix.html", ".meta.json")}
         others = {"a.x.html.html", "b.html", "manifest.json"}
         for name in mine | others:
@@ -32,9 +32,9 @@ class FolderCase(BookCase):
         super().setUp()
         self.folder = self.dir / "sach"
         self.folder.mkdir()
-        make_book(self.folder / "goc.epub")
-        (self.folder / "goc.sha256").write_text(
-            hashlib.sha256((self.folder / "goc.epub").read_bytes()).hexdigest() + "  goc.epub\n")
+        make_book(self.folder / "source.epub")
+        (self.folder / "source.sha256").write_text(
+            hashlib.sha256((self.folder / "source.epub").read_bytes()).hexdigest() + "  source.epub\n")
 
     def write(self, *names, text=""):
         for name in names:
@@ -42,7 +42,7 @@ class FolderCase(BookCase):
 
     def translate(self):
         self.fake = FakeModel()
-        self.assertEqual(self.run_command(run.main, self.folder / "goc.epub", "--out", self.folder / "ban-dich.epub",
+        self.assertEqual(self.run_command(run.main, self.folder / "source.epub", "--out", self.folder / "translated.epub",
                                           fake=self.fake)[0], 0)
 
     def next_step(self):
@@ -57,9 +57,9 @@ class TestStatus(FolderCase):
     def test_a_translation_from_the_first_file_to_the_format_folder(self):
         # Nothing yet says whether this book is to be translated or only formatted.
         self.assertRegex(self.next_step(), "translate-epub.*format-epub")
-        self.write("boi-canh.md", "glossary.txt", "cast.txt", "instructions.txt")
+        self.write("context.md", "glossary.txt", "cast.txt", "instructions.txt")
         self.assertIn("dịch thử", self.next_step())
-        write_text(self.folder / "goc_vi_cache" / "OEBPS__chap1.xhtml.html", "<p>Chào.</p>")
+        write_text(self.folder / "source_vi_cache" / "OEBPS__chap1.xhtml.html", "<p>Chào.</p>")
         self.assertIn("mark", self.next_step())
         self.assertIn("không rõ cấu hình", self.shown)
         self.run_command(workspace.mark, self.folder, "approved", "đổi  mob")
@@ -68,11 +68,11 @@ class TestStatus(FolderCase):
         self.assertIn("còn 1 chương: 2", self.shown)
         self.translate()
         self.assertIn("nori dialogue", self.next_step())
-        self.assertIn("xung-ho.md chưa có chương 1, 2", self.shown)
-        self.write("xung-ho.md", text="# Xưng hô\n\n|Chương|Lời thoại|Chỗ sai|\n|---|---|---|\n|1|0||\n2 chỗ chưa chắc\n")
+        self.assertIn("address.md chưa có chương 1, 2", self.shown)
+        self.write("address.md", text="# Xưng hô\n\n|Chương|Lời thoại|Chỗ sai|\n|---|---|---|\n|1|0||\n2 chỗ chưa chắc\n")
         self.next_step()
-        self.assertIn("xung-ho.md chưa có chương 2\n", self.shown)
-        self.write("xung-ho.md", text="|1|0||\n| 2 | 3 | [4] tôi -> tao |\n")
+        self.assertIn("address.md chưa có chương 2\n", self.shown)
+        self.write("address.md", text="|1|0||\n| 2 | 3 | [4] tôi -> tao |\n")
         self.assertIn("reviewed", self.next_step())
         self.run_command(workspace.mark, self.folder, "reviewed")
         self.assertIn("bước 8", self.next_step())
@@ -82,24 +82,24 @@ class TestStatus(FolderCase):
     def test_what_changed_afterwards_reopens_a_step(self):
         self.test_a_translation_from_the_first_file_to_the_format_folder()
         later = time.time() + 5
-        os.utime(self.folder / "goc_vi_cache" / "OEBPS__chap1.xhtml.html", (later, later))
+        os.utime(self.folder / "source_vi_cache" / "OEBPS__chap1.xhtml.html", (later, later))
         self.assertIn("dựng lại từ cache", self.next_step())
         self.write("glossary.txt", text="letter\tlá thư\n")
         os.utime(self.folder / "glossary.txt", (later, later))
         self.assertIn("hỏi lần một", self.next_step())
         self.assertIn("cũ: chương 2, đổi glossary", self.shown)
-        with open(self.folder / "goc.epub", "ab") as f:
+        with open(self.folder / "source.epub", "ab") as f:
             f.write(b" ")
         self.assertIn("bản gốc đã bị đổi", self.next_step())
 
     def test_a_vietnamese_book_shows_the_format_steps(self):
-        with zipfile.ZipFile(self.folder / "goc.epub") as z:
+        with zipfile.ZipFile(self.folder / "source.epub") as z:
             opf = z.read("OEBPS/content.opf").replace(b">en<", b">vi<")
             z.extractall(self.folder / "x")
-        make_book(self.folder / "goc.epub", extra={"OEBPS/content.opf": opf})
-        self.write("goc.sha256", text=hashlib.sha256((self.folder / "goc.epub").read_bytes()).hexdigest())
+        make_book(self.folder / "source.epub", extra={"OEBPS/content.opf": opf})
+        self.write("source.sha256", text=hashlib.sha256((self.folder / "source.epub").read_bytes()).hexdigest())
         self.assertIn("format-epub", self.next_step())
-        with zipfile.ZipFile(self.folder / "goc.epub") as z:
+        with zipfile.ZipFile(self.folder / "source.epub") as z:
             z.extractall(self.folder / "work")
         self.assertIn("nori pack", self.next_step())
         self.run_command(pack.main, self.folder)
@@ -109,13 +109,13 @@ class TestStatus(FolderCase):
         os.utime(page, (later, later))
         self.next_step()
         self.assertIn("work/ sửa sau lần kiểm tra cuối", self.shown)
-        write_json(self.folder / "kiem-tra.json", {
-            "sau_sha256": hashlib.sha256((self.folder / "sau.epub").read_bytes()).hexdigest(), "ket_qua": {"A": "ĐẠT"}})
-        os.utime(self.folder / "sau.epub", (later, later))
+        write_json(self.folder / "check.json", {
+            "sau_sha256": hashlib.sha256((self.folder / "formatted.epub").read_bytes()).hexdigest(), "ket_qua": {"A": "ĐẠT"}})
+        os.utime(self.folder / "formatted.epub", (later, later))
         self.assertIn("mở từng ảnh", self.next_step())
 
     def test_a_format_folder_is_known_by_its_files_when_the_language_is_wrong(self):
-        with zipfile.ZipFile(self.folder / "goc.epub") as z:
+        with zipfile.ZipFile(self.folder / "source.epub") as z:
             z.extractall(self.folder / "work")
         self.assertIn("nori pack", self.next_step())
         self.assertNotIn("glossary", self.shown)
@@ -124,7 +124,7 @@ class TestStatus(FolderCase):
         code, _, err = self.run_command(workspace.status, self.dir / "khong-co")
         self.assertEqual(code, 1)
         self.assertIn("chép sách thành", err)
-        (self.folder / "goc.epub").write_bytes(b"khong phai zip")
+        (self.folder / "source.epub").write_bytes(b"khong phai zip")
         code, _, err = self.run_command(workspace.status, self.folder)
         self.assertEqual(code, 1)
         self.assertIn("nori repair", err)
@@ -134,17 +134,17 @@ class TestRetranslate(FolderCase):
     def test_chosen_chapters_are_translated_and_reviewed_again(self):
         self.write("glossary.txt")
         self.translate()
-        self.write("xung-ho.md", text="|1|0||\n|2|3||\n")
+        self.write("address.md", text="|1|0||\n|2|3||\n")
         code, out, _ = self.run_command(workspace.retranslate, self.folder, "2")
         self.assertEqual(code, 0)
-        self.assertIn("Bỏ dòng của chương 2 trong xung-ho.md", out)
+        self.assertIn("Bỏ dòng của chương 2 trong address.md", out)
         self.assertTrue((self.folder / "cache-cu" / "lan-1" / "OEBPS__chap2.xhtml.qa.json").exists())
         self.translate()
         self.assertEqual(self.fake.sent.count("QA"), 1)
         self.assertTrue(all("Chapter One" not in text for text in self.fake.sent))
 
     def test_a_chapter_named_twice_moves_once(self):
-        write_text(self.folder / "goc_vi_cache" / "OEBPS__chap1.xhtml.html", "<p>Một.</p>")
+        write_text(self.folder / "source_vi_cache" / "OEBPS__chap1.xhtml.html", "<p>Một.</p>")
         code, out, _ = self.run_command(workspace.retranslate, self.folder, "1", "1-2", "OEBPS/chap1.xhtml")
         self.assertEqual(code, 0)
         self.assertIn("Đã chuyển 1 chương", out)
@@ -163,8 +163,8 @@ class TestRetranslate(FolderCase):
 class TestText(FolderCase):
     def test_files_carry_the_spine_number(self):
         self.assertEqual(self.run_command(workspace.text, self.folder)[0], 0)
-        self.assertEqual(sorted(os.listdir(self.folder / "goc-txt")), ["001.txt", "002.txt"])
-        self.assertIn("He opened the letter", (self.folder / "goc-txt" / "002.txt").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(os.listdir(self.folder / "source-txt")), ["001.txt", "002.txt"])
+        self.assertIn("He opened the letter", (self.folder / "source-txt" / "002.txt").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

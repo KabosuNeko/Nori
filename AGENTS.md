@@ -27,7 +27,7 @@ Một lối gọi, chạy ở gốc repo: `.venv/bin/python -m nori <lệnh>`. K
 ## Không bao giờ
 
 - Ghi đè hay sửa bản gốc, hoặc bất cứ gì trong `books/Epub/_Gốc/`.
-- Thay một cuốn trong `books/Epub/` khi chưa chép bản cũ vào `books/<tên>/ban-cu.epub`: kho không có
+- Thay một cuốn trong `books/Epub/` khi chưa chép bản cũ vào `books/<tên>/previous.epub`: kho không có
   git để quay lại.
 - Chạy `git clean` với `-x`: nó xóa luôn `books/` và `.env`.
 - Xóa cache dịch. Muốn dịch lại một chương thì dùng `retranslate`.

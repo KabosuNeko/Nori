@@ -30,8 +30,8 @@ CJK_TERM = re.compile(r"[\u30a1-\u30fa\u30fc]{3,}|[\u4e00-\u9fff]{2,6}")
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori terms", description=__doc__.splitlines()[0])
-    parser.add_argument("folder", type=Path, help="books/<tên>, có goc.epub")
-    source = parser.parse_args(argv).folder / "goc.epub"
+    parser.add_argument("folder", type=Path, help="books/<tên>, có source.epub")
+    source = parser.parse_args(argv).folder / "source.epub"
     try:
         book = read_epub(source)
         normalize_encoding(book)

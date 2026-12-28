@@ -215,8 +215,8 @@ def print_comparison(found: dict) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori compare", description="So chữ và ảnh của hai bản; mã lỗi 1 nếu lệch.")
-    parser.add_argument("before", metavar="truoc.epub")
-    parser.add_argument("after", metavar="sau.epub")
+    parser.add_argument("before", metavar="before.epub")
+    parser.add_argument("after", metavar="after.epub")
     parser.add_argument("--ignore-punctuation", action="store_true",
                         help="bỏ qua kiểu ngoặc, dấu lửng và khoảng trắng quanh dấu câu")
     args = parser.parse_args(argv)

@@ -54,12 +54,12 @@ class TestSkills(unittest.TestCase):
 
     def test_check_script_packs_and_fails_on_lost_text(self):
         with tempfile.TemporaryDirectory() as tmp:
-            src = os.path.join(tmp, "goc.epub")
+            src = os.path.join(tmp, "source.epub")
             make_sample(src, "en")
             with zipfile.ZipFile(src) as z:
                 z.extractall(os.path.join(tmp, "work"))
-            os.mkdir(os.path.join(tmp, "anh"))
-            old_shot = os.path.join(tmp, "anh", "01-cu.png")
+            os.mkdir(os.path.join(tmp, "screenshots"))
+            old_shot = os.path.join(tmp, "screenshots", "01-cu.png")
             open(old_shot, "w").close()
             env = {**os.environ, "PATH": ""}  # no epubcheck: must not count as passed
             done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp], capture_output=True, text=True, env=env)
@@ -67,11 +67,11 @@ class TestSkills(unittest.TestCase):
             self.assertIn("KHỚP", done.stdout)
             self.assertIn("EPUBCheck: CHƯA CHẠY", done.stdout)
             self.assertFalse(os.path.exists(old_shot))
-            with zipfile.ZipFile(os.path.join(tmp, "sau.epub")) as z:
+            with zipfile.ZipFile(os.path.join(tmp, "formatted.epub")) as z:
                 first = z.infolist()[0]
             self.assertEqual((first.filename, first.compress_type), ("mimetype", zipfile.ZIP_STORED))
             self.assertIn("Bố cục: ĐẠT", done.stdout)
-            before = Path(tmp, "sau.epub").read_bytes()
+            before = Path(tmp, "formatted.epub").read_bytes()
             chapter = Path(tmp, "work", "OEBPS", "chap1.xhtml")
             chapter.write_text(chapter.read_text(encoding="utf-8").replace("stormy ", "").replace(
                 "</h1>", " khác</h1><p>* * *</p><p class='br'>* * *</p><p>&#160;</p>"), encoding="utf-8")
@@ -80,7 +80,7 @@ class TestSkills(unittest.TestCase):
             self.assertIn("ngắt cảnh chưa có class br: 1", done.stdout)
             self.assertIn("đoạn trống: 1", done.stdout)
             self.assertIn("tiêu đề không có trong mục lục: Chapter One khác", done.stdout)
-            self.assertNotEqual(before, Path(tmp, "sau.epub").read_bytes())
+            self.assertNotEqual(before, Path(tmp, "formatted.epub").read_bytes())
             done = subprocess.run([sys.executable, "-m", "nori", "pack", tmp, "--accept-layout", "OEBPS/a.xhtml"], capture_output=True,
                                   text=True, env=env)
             self.assertIn("Bố cục: ĐẠT, 3 chỗ đã giải thích", done.stdout)
@@ -99,7 +99,7 @@ class TestSkills(unittest.TestCase):
                  (good.replace("nói: “", "nói:“"), "ĐẠT", "LỆCH"),
                  (good.replace("đi…", "đi.."), "ĐẠT", "LỆCH"))
         with tempfile.TemporaryDirectory() as tmp:
-            src = os.path.join(tmp, "goc.epub")
+            src = os.path.join(tmp, "source.epub")
             make_sample(src, "en")
             with zipfile.ZipFile(src) as z:
                 entries = {n: z.read(n) for n in z.namelist()}
@@ -178,7 +178,7 @@ class TestSkills(unittest.TestCase):
             ("không có câu này", "x", 1, "không tìm thấy"),
         )
         with tempfile.TemporaryDirectory() as tmp:
-            cache, fixes = Path(tmp, "c.html"), Path(tmp, "sua.tsv")
+            cache, fixes = Path(tmp, "c.html"), Path(tmp, "fixes.tsv")
             for old, new, code, expected in cases:
                 with self.subTest(new):
                     cache.write_text(page, encoding="utf-8")
@@ -196,11 +196,11 @@ class TestSkills(unittest.TestCase):
         body = ("<p>Healing magic is rare. " + "She studied magic daily. " * 6 + "The Saintess smiled. " * 5
                 + "He saw the Saintess again. " * 5 + "A mage waved.</p>")
         with tempfile.TemporaryDirectory() as tmp:
-            make_sample(os.path.join(tmp, "goc.epub"), "en")
-            with zipfile.ZipFile(os.path.join(tmp, "goc.epub")) as z:
+            make_sample(os.path.join(tmp, "source.epub"), "en")
+            with zipfile.ZipFile(os.path.join(tmp, "source.epub")) as z:
                 entries = {n: z.read(n) for n in z.namelist()}
             entries["OEBPS/chap1.xhtml"] = f"<html><body>{body}</body></html>".encode()
-            with zipfile.ZipFile(os.path.join(tmp, "goc.epub"), "w") as z:
+            with zipfile.ZipFile(os.path.join(tmp, "source.epub"), "w") as z:
                 for name, data in entries.items():
                     z.writestr(name, data)
             glossary = Path(tmp, "glossary.txt")
@@ -215,7 +215,7 @@ class TestSkills(unittest.TestCase):
 
     def test_unused_and_conflicting_glossary_lines_are_listed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            make_sample(os.path.join(tmp, "goc.epub"), "en")
+            make_sample(os.path.join(tmp, "source.epub"), "en")
             Path(tmp, "glossary.txt").write_text(
                 "night\tđêm\nnight\tban đêm\nDragonn\tRồng\nwind\tgió|phong\tforbidden\n", encoding="utf-8")
             out = subprocess.run([sys.executable, "-m", "nori", "terms", tmp], capture_output=True, text=True, check=True).stdout

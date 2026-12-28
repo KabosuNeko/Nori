@@ -1,6 +1,6 @@
 # Cache, lint, QA
 
-Mỗi chương có một nhóm file trong `goc_vi_cache/`, tên bắt đầu bằng đường dẫn trang với `/` đổi thành `__`:
+Mỗi chương có một nhóm file trong `source_vi_cache/`, tên bắt đầu bằng đường dẫn trang với `/` đổi thành `__`:
 
 |Đuôi|Là gì|
 |---|---|
