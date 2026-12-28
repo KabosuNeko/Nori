@@ -113,11 +113,22 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
    - Mở câu gốc và câu dịch, xét theo `cast.txt`. Loại các phát hiện sai hay gặp: bắt lời kể ("tôi nói") phải đổi
      như lời thoại, chê viết hoa đầu câu, đòi xưng hô lịch sự với nhân vật cố ý thô lỗ, tự nói "không phải lỗi".
    - Phát hiện đúng thì xử lý theo bảng Ranh giới: tự sửa đại từ trong ngoặc kép, còn lại đưa vào bảng hỏi cuối.
-3. **Rà xưng hô từng lời thoại, cả cuốn**, không chỉ đầu, giữa, cuối. Đi từng chương, mở `goc-txt/NNN.txt` cạnh
-   file `.html` trong cache. Mỗi lời thoại của các cặp chính: ai nói với ai, rồi so với `cast.txt`, cả hai chiều. Hay
-   sai nhất ở: tin nhắn, lúc cãi nhau, câu nói một mình, nói về người đang đứng đó ở ngôi ba, và ngay sau khi quan hệ
-   đổi. Ghi `books/<ten>/xung-ho.md`: mỗi chương một dòng, số lời thoại đã rà và các chỗ sai. Chương chưa có dòng là
-   chương chưa rà.
+3. **Rà xưng hô từng lời thoại, cả cuốn**, không chỉ đầu, giữa, cuối. Đọc `cast.txt`, rồi đi từng chương:
+
+   ```bash
+   .venv/bin/python -m nori dialogue books/<ten> <số chương>
+   ```
+
+   Lệnh in mọi lời thoại có đại từ cạnh câu gốc, `[số]` là thứ tự khối; phần cuối là chỗ lời kể có "tao", "anh",
+   "mình". Nó không biết ai nói và không chấm. Với mỗi lời thoại: ai nói với ai, rồi so với `cast.txt`, cả hai chiều.
+   Hay sai nhất ở: tin nhắn, lúc cãi nhau, câu nói một mình, nói về người đang đứng đó ở ngôi ba, và ngay sau khi quan
+   hệ đổi. Xong chương nào ghi ngay chương đó vào `books/<ten>/xung-ho.md`, kể cả chương 0 lời thoại:
+
+   ```text
+   |Chương|Lời thoại có đại từ|Chỗ sai|
+   |---|---|---|
+   |5|80|[54] Leon nói với Luxion: tôi -> tao; [76] Leon gọi Marie: anh -> cô|
+   ```
 4. **Đọc đối chiếu** gốc và dịch ở đầu, giữa, cuối sách: tên riêng, đoạn sót, giọng kể, câu bị động thiếu "được" hay
    "bị", thuật ngữ và thành ngữ dịch từng chữ.
 5. Xong cả bốn, và `xung-ho.md` đủ mọi chương, thì ghi mốc:

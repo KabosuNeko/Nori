@@ -21,7 +21,8 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 |`status`, `mark`, `retranslate`, `text`|`workspace.py`| |
 |So hai bản; báo cáo và sửa đóng gói|`compare.py`, `repair.py`| |
 |Đóng gói và kiểm tra bản format; dấu câu|`pack.py`, `punctuation.py`|[layout-rules.md](../.agents/skills/format-epub/layout-rules.md)|
-|Lệnh nhỏ|`terms.py`, `pronouns.py`, `trial.py`, `pdf.py`| |
+|Nhận lời thoại trong ngoặc kép, danh sách đại từ|`pronouns.py`; `dialogue.py` dùng lại| |
+|Lệnh nhỏ|`terms.py`, `dialogue.py`, `trial.py`, `pdf.py`| |
 
 ## Cách viết
 

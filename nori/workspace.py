@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -25,6 +26,7 @@ MARKS = {
     "seen": "đã tự mở xem từng ảnh chụp trang",
 }
 CACHE = "goc_vi_cache"
+ADDRESS_FILE = "xung-ho.md"  # one table row per checked chapter: |number|speech|mistakes|
 SUPPORT = ("glossary.txt", "cast.txt", "instructions.txt")
 
 
@@ -75,6 +77,8 @@ def retranslate(argv=None) -> int:
         print("Các chương này chưa có trong cache, không có gì để chuyển.")
         return 1
     print(f"Đã chuyển {len(docs)} chương sang {os.path.relpath(target)}. Chạy lại lệnh dịch để dịch chúng.")
+    if again := address_checked(args.folder) & {spine.index(doc) + 1 for doc in docs}:
+        print(f"Bỏ dòng của chương {brief(sorted(again))} trong {ADDRESS_FILE}: bản dịch mới phải rà xưng hô lại.")
     return 0
 
 
@@ -104,6 +108,13 @@ def text(argv=None) -> int:
         write_text(path, content + "\n")
         print(f"{path}  {doc}  {len(content.split())} từ")
     return 0
+
+
+def address_checked(folder: Path) -> set:
+    """Numbers of the chapters that have a row in xung-ho.md."""
+    path = folder / ADDRESS_FILE
+    rows = path.read_text(encoding="utf-8") if path.exists() else ""
+    return {int(number) for number in re.findall(r"^\|\s*(\d+)\s*\|", rows, re.MULTILINE)}
 
 
 def status(argv=None) -> int:
@@ -162,6 +173,7 @@ def translation_steps(folder: Path, job: Job) -> list:
     unreviewed = [job.number(doc) for doc, found in errors.items() if found is None]
     count = sum(len(high_errors(found or [])) for found in errors.values())
     lint = sum((read_json(chapter_file(job.cache_dir, doc, LINT)) or {}).get("high", 0) for doc in cached)
+    unread = sorted({job.number(doc) for doc in cached} - address_checked(folder))
     newest_report = max((path.stat().st_mtime for doc in cached
                          if (path := chapter_file(job.cache_dir, doc, REVIEW)).exists()), default=0)
     checked = done.get("reviewed", (0, ""))[0]
@@ -178,6 +190,8 @@ def translation_steps(folder: Path, job: Job) -> list:
          f"bước 5: hỏi lần một; được duyệt thì chạy: .venv/bin/python -m nori mark {folder} approved"),
         ("dịch cả cuốn", f"còn {len(missing)} chương: {brief(missing)}" if missing else "", "bước 6: chạy lại lệnh dịch"),
         ("QA từng chương", f"chưa QA chương {brief(unreviewed)}" if unreviewed else "" if cached else "chưa có chương nào", "chạy lại lệnh dịch để QA bổ sung"),
+        ("rà xưng hô từng lời thoại", f"{ADDRESS_FILE} chưa có chương {brief(unread)}" if unread else "" if cached else "chưa có chương nào",
+         f"bước 7, mục rà xưng hô: .venv/bin/python -m nori dialogue {folder} <số chương>"),
         (f"đối chiếu báo cáo ({count} QA HIGH, {lint} lint HIGH)", "" if checked > newest_report and not missing else
          "báo cáo mới hơn mốc reviewed" if checked else "chưa có mốc reviewed",
          f"bước 7; xong thì chạy: .venv/bin/python -m nori mark {folder} reviewed"),
