@@ -3,7 +3,8 @@
 Bộ hướng dẫn để agent làm ebook tiếng Việt đúng ý chủ sách. Agent làm, script
 chỉ là công cụ kiểm tra. Dùng cho đọc cá nhân trên Boox Poke 6.
 
-Kho sách ở `Epub/`, sách đang làm dở ở `books/`. Cả hai nằm ngoài git vì repo công khai.
+Kho sách ở `books/Epub/`, sách đang làm dở ở `books/<tên>/`. Cả `books/` nằm ngoài git vì
+repo công khai.
 
 ## Việc nào đọc gì
 
@@ -32,12 +33,12 @@ Nếu skill không tự hiện, đọc thẳng file ấy rồi làm theo.
 
 ## Không bao giờ
 
-- Ghi đè hay sửa bản gốc, hoặc bất cứ gì trong `Epub/_Gốc/`.
-- Thay một cuốn trong `Epub/` khi chưa chép bản cũ vào `books/<tên>/ban-cu.epub`: kho
+- Ghi đè hay sửa bản gốc, hoặc bất cứ gì trong `books/Epub/_Gốc/`.
+- Thay một cuốn trong `books/Epub/` khi chưa chép bản cũ vào `books/<tên>/ban-cu.epub`: kho
   không có git để quay lại.
-- Chạy `git clean` với `-x`: nó xóa luôn `Epub/`, `books/` và `.env`.
+- Chạy `git clean` với `-x`: nó xóa luôn `books/` (cả kho sách) và `.env`.
 - Dịch lại, viết lại câu, đổi tên riêng hay xưng hô khi format.
-- Đưa sách, ảnh, đoạn trích truyện hay API key vào git. Sách để trong `books/` hoặc `Epub/`.
+- Đưa sách, ảnh, đoạn trích truyện hay API key vào git. Sách để trong `books/`.
 - Đọc hay in `.env`. Lệnh báo lỗi liên quan tới `.env` thì dừng và báo.
 - Push, đổi tên repo, xóa cache dịch khi chưa được yêu cầu.
 - Báo xong khi còn bước chưa kiểm tra. Chưa kiểm tra thì ghi rõ là chưa.

@@ -7,7 +7,7 @@
 #   * Sửa theo bộ truyện của bạn: thể loại, tone, quy ước thuật ngữ.
 #   * Không hardcode tên nhân vật ở đây — tên riêng để trong glossary.txt và
 #     xưng hô để trong cast.txt.
-# Muốn agent tự soạn file này cho một bộ mới: dùng examples/instructions_prompt.txt
+# Muốn agent tự soạn file này cho một bộ mới: dùng skill translate-epub
 # ==============================================================================
 
 [PHẠM VI]

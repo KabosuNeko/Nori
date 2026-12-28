@@ -119,9 +119,8 @@ gợi ý model thay thế thay vì lỗi 400 thô.
 ## File hỗ trợ (glossary / cast / instructions / anchors)
 
 Mẫu sẵn trong `examples/`: `cast.txt`, `glossary.txt`, `instructions.txt`
-(mẫu luật dịch **dùng được ngay**, sửa theo bộ của bạn), `instructions_prompt.txt`
-(prompt để **agent tự soạn** instructions cho một bộ mới), `qa_review.txt`
-(checklist cho agent QA).
+(mẫu luật dịch **dùng được ngay**, sửa theo bộ của bạn). Muốn agent tự soạn cho
+một bộ mới thì dùng skill `translate-epub`.
 
 **Tự nạp:** không cần truyền cờ nếu bạn đặt file cạnh EPUB đầu vào — script tự
 tìm theo thứ tự (cờ tường minh luôn thắng):
@@ -213,11 +212,6 @@ toàn cục: giọng văn, cách xưng hô theo POV, quy ước thuật ngữ. V
 `"Tone: lighthearted. Đừng dịch tên class/item."` — hoặc copy
 `examples/instructions.txt` rồi sửa theo bộ của bạn.
 
-⚠️ `examples/instructions_prompt.txt` là **prompt để agent soạn** file
-instructions, **không phải** file instructions: đừng truyền nó vào
-`--instructions` và đừng đặt nó cạnh EPUB (script tự nạp `instructions.txt` cạnh
-truyện) — nếu không cả đoạn meta-prompt sẽ bị nhồi vào prompt của mỗi chunk.
-
 ### Bộ nhớ chương (`--memory`, `--update-memory`)
 
 Tùy chọn, **mặc định tắt**. Sau khi đã dịch và có cache chương, dựng bộ nhớ từ
@@ -290,7 +284,7 @@ chỉnh sửa trực tiếp, sau đó chạy lại lệnh để rebuild EPUB. Sc
 .venv/bin/python translate_epub.py "My Book/Volume 1.epub"  # cache đủ → rebuild gần như tức thì
 ```
 
-`examples/qa_review.txt` là checklist cho agent QA (không gửi cho model dịch):
+Agent rà bản dịch theo mục "Vòng kiểm tra bản dịch" của skill `translate-epub`:
 tên riêng nhất quán xuyên suốt, không còn tiếng Anh sót lại, không lỗi hệ thống...
 
 ### QA deterministic 0 token (`--lint`)

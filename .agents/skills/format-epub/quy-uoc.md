@@ -1,6 +1,6 @@
 # Quy ước trình bày
 
-Lấy từ `Epub/AGENTS.md`. Mục tiêu: đẹp như ebook bày bán, hợp Boox
+Lấy từ `books/Epub/AGENTS.md`. Mục tiêu: đẹp như ebook bày bán, hợp Boox
 Poke 6 (6 inch, đen trắng, 1072x1448, 300 ppi).
 
 ## CSS

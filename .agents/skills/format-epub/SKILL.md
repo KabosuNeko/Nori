@@ -7,7 +7,7 @@ description: Format, làm đẹp hoặc sửa bố cục một EPUB tiếng Vi�
 
 Làm trọn việc rồi mới báo. Không dừng giữa chừng để hỏi, trừ khi mục
 "Khi nào dừng" cho phép. Luật ở đây thay cho "Hỏi trước, sửa sau" trong
-`Epub/AGENTS.md`, vì mọi thay đổi chỉ nằm trên bản mới.
+`books/Epub/AGENTS.md`, vì mọi thay đổi chỉ nằm trên bản mới.
 
 ## Ranh giới
 
@@ -28,7 +28,7 @@ Chạy mọi lệnh ở gốc repo. `<ten>` là tên ngắn không dấu của s
 1. **Chuẩn bị.** `git check-ignore -q books/x.html` phải thành công, nếu không
    thì dừng. Tạo `books/<ten>/`, chép sách vào đó thành `goc.epub`, ghi
    `sha256sum` của file nguồn và `goc.epub` vào `books/<ten>/goc.sha256`.
-   Tìm tên bộ trong `Epub/NHAT-KY-SUA*.md` để không làm lại việc cũ.
+   Tìm tên bộ trong `books/Epub/NHAT-KY-SUA*.md` để không làm lại việc cũ.
 2. **Khảo sát.** Chạy `.venv/bin/python repair.py books/<ten>/goc.epub` và
    `epubcheck books/<ten>/goc.epub`. Giải nén ra `books/<ten>/work/`. Đọc OPF,
    CSS, mục lục và đầu, giữa, cuối của vài chương để hiểu cách sách đánh dấu
@@ -91,7 +91,7 @@ Chỉ báo "xong" khi cả năm điều đúng: `--compare` đạt, bố cục �
   sách ở `books/<ten>/sau.epub`. Được trả lời thì sửa và chạy lại vòng kiểm tra.
 - **Bản trích hay bản thử** (thiếu chương so với mục lục gốc, hoặc `trang-thai.md` ghi
   vậy): dừng ở `books/`, không giao. Không chắc thì hỏi.
-- **Không còn gì để hỏi:** chép vào `Epub/Light Novel/<Tên bộ>/<Tên bộ>
+- **Không còn gì để hỏi:** chép vào `books/Epub/Light Novel/<Tên bộ>/<Tên bộ>
   - Tập NN.epub` (truyện một tập vào `Truyện lẻ/`), rồi nối nhật ký vào cuối file
   `NHAT-KY-SUA*.md` của bộ đó. Đích đã có file trùng tên thì hỏi, không ghi đè.
 

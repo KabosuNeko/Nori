@@ -58,7 +58,6 @@
   lint HIGH; bản gốc ở `<doc>.pre-polish.html`.
 - `write_qa_terms()` ghi `<cache>/qa_terms.txt` (type\tsrc\tdst\tdetail, dedupe)
   để người duyệt tay đưa vào glossary — report QA là theo CÂU, không phải term.
-- `examples/qa_review.txt` là checklist cho agent QA, KHÔNG gửi cho model dịch.
 - Cảnh báo cache toc: cache `toc.xhtml`/`nav.xhtml` PHẢI chứa cả `<a href>` lẫn
   nhãn đã dịch. Cache cũ thiếu href → rebuild ra TOC không bấm được; khi đó khôi
   phục href từ EPUB nguồn theo vị trí rồi rebuild.
