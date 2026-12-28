@@ -38,7 +38,7 @@ def main(argv=None) -> int:
     book = read_epub(source)
     normalize_encoding(book)
     glossary = load_support(source).glossary
-    text = "\n".join(BeautifulSoup(book["entries"].get(n, b""), "html.parser").get_text(" ") for n in book["spine"])
+    text = "\n".join(BeautifulSoup(book.entries.get(n, b""), "html.parser").get_text(" ") for n in book.spine)
     terms = sorted({name for term in glossary for name in term.names}, key=len, reverse=True)
     targets = collections.defaultdict(dict)
     for term in glossary:

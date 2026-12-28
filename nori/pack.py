@@ -78,15 +78,13 @@ def normalized_source(before: Path, out: Path) -> None:
             z.writestr(name, data)
 
 
-def layout_problems(path: Path) -> list:
+def layout_problems(path: Path) -> list[str]:
     """Layout rules a script can count; the rest needs eyes."""
     book = read_epub(path)
-    pages = {
-        n: BeautifulSoup(book["entries"][n], "html.parser") for n in book["entries"] if n.lower().endswith(HTML_ENDINGS)
-    }
+    pages = {n: BeautifulSoup(book.entries[n], "html.parser") for n in book.entries if n.lower().endswith(HTML_ENDINGS)}
     toc = " ".join(" ".join(nav.get_text().split()) for soup in pages.values() for nav in soup.find_all("nav"))
     problems = []
-    for name in book["spine"]:
+    for name in book.spine:
         soup = pages.get(name)
         if soup is None or soup.find("nav"):
             continue

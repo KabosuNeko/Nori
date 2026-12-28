@@ -62,14 +62,14 @@ def decode_loosely(data: bytes) -> str:
         return UnicodeDammit(data, is_html=True).unicode_markup or data.decode("latin-1")
 
 
-def outline(data: bytes) -> tuple:
+def outline(data: bytes) -> tuple[str, list[tuple]]:
     parser = Outline()
     parser.feed(decode_loosely(data))
     parser.close()
     return "".join(parser.text), parser.tags
 
 
-def image_hashes(entries: dict) -> dict:
+def image_hashes(entries: dict) -> dict[str, str]:
     return {n: hashlib.sha256(d).hexdigest() for n, d in entries.items() if n.lower().endswith(IMAGE_ENDINGS)}
 
 
@@ -113,17 +113,17 @@ class Prose:
 
     def __init__(self, path, ignore_punctuation=False):
         book = read_epub(path)
-        missing = [n for n in book["spine"] if n not in book["entries"]]
+        missing = [n for n in book.spine if n not in book.entries]
         if missing:
             raise ValueError(f"{path}: spine thiếu file {', '.join(missing)}")
         self.hashes: dict[str, str] = {}
-        for name, digest in image_hashes(book["entries"]).items():
+        for name, digest in image_hashes(book.entries).items():
             self.hashes.setdefault(digest, name)
         self.shown = set()
-        chars, gaps, self.starts, self.names, length = [], [], [], book["spine"], 0
-        for name in book["spine"]:
+        chars, gaps, self.starts, self.names, length = [], [], [], book.spine, 0
+        for name in book.spine:
             flow = Flow()
-            flow.feed(decode_loosely(book["entries"][name]))
+            flow.feed(decode_loosely(book.entries[name]))
             flow.close()
             self.starts.append(length)
             prose = "".join(flow.text)
@@ -138,8 +138,8 @@ class Prose:
                 length += len(word)
             for src in flow.images:
                 target = resolve_href(posixpath.dirname(name), src)
-                if target in book["entries"]:
-                    self.shown.add(hashlib.sha256(book["entries"][target]).hexdigest())
+                if target in book.entries:
+                    self.shown.add(hashlib.sha256(book.entries[target]).hexdigest())
         self.chars, self.gaps = "".join(chars), "".join(gaps)
         if not self.chars:
             raise ValueError(f"{path}: không đọc được chữ nào")
@@ -157,7 +157,7 @@ class Prose:
         return text + ("..." if cut < end else "")
 
 
-def _sentences(chars: str) -> tuple:
+def _sentences(chars: str) -> tuple[list[str], list[int]]:
     """Split on closing punctuation only, so layout never moves a boundary."""
     parts = re.findall(r"[^.!?…]+[.!?…]*|[.!?…]+", chars)
     starts = [0]
@@ -172,7 +172,7 @@ def shared_start(*texts: str) -> int:
     return sum(1 for _ in alike)
 
 
-def compare_epubs(before: Path, after: Path, ignore_punctuation: bool = False) -> dict:
+def compare_epubs(before: Path, after: Path, ignore_punctuation: bool = False) -> dict[str, list[str]]:
     """Differences in prose, word spacing and images; {} when the books match.
 
     Splitting or joining blocks and pages is layout and passes. Losing a gap

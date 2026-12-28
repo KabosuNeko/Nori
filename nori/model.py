@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ def load_env() -> None:
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def env_keys(name: str) -> list:
+def env_keys(name: str) -> list[str]:
     """Values of NAME, NAME_1, NAME_2, ... in that order; one variable may hold several, comma separated."""
     numbered = []
     for variable, value in os.environ.items():
@@ -182,7 +183,7 @@ def is_deepseek_peak(when: float | None = None) -> bool:
 
 def request_body(
     backend: Backend, system: str, user: str, temperature: float, max_tokens: int, json_mode: bool
-) -> dict:
+) -> dict[str, Any]:
     body = {
         "model": backend.model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -206,7 +207,7 @@ def request_body(
     return body
 
 
-def _headers(key: str) -> dict:
+def _headers(key: str) -> dict[str, str]:
     return {"Content-Type": "application/json", "Authorization": "Bearer " + key, "User-Agent": "Nori"}
 
 

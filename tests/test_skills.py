@@ -58,7 +58,7 @@ class TestSkills(unittest.TestCase):
             make_sample(src, "en")
             cmd = [sys.executable, "-m", "nori", "trial", src, "1", out]
             subprocess.run(cmd, check=True, capture_output=True)
-            self.assertEqual(epub.read_epub(out)["spine"], epub.read_epub(src)["spine"][:1])
+            self.assertEqual(epub.read_epub(out).spine, epub.read_epub(src).spine[:1])
             self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
 
     def test_check_script_packs_and_fails_on_lost_text(self):

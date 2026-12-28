@@ -10,6 +10,8 @@ import warnings
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString
 from bs4.element import CData, PreformattedString
 
+from nori.epub import Book
+
 # A paragraph that is only a web address is still a paragraph.
 warnings.filterwarnings("ignore", category=MarkupResemblesLocatorWarning)
 INLINE_TAGS = (
@@ -229,7 +231,7 @@ def restore_svg_case(markup: str, source: str) -> str:
     return _SVG_RE.sub(lambda svg: _SVG_NAME_RE.sub(name, svg[0]), markup)
 
 
-def normalize_inline_styles(book: dict) -> int:
+def normalize_inline_styles(book: Book) -> int:
     """Turn <span style> italics and bold into <i>/<b>, in memory, before translation.
 
     Tokens carry no style attribute, so emphasis written this way would vanish,
@@ -238,8 +240,8 @@ def normalize_inline_styles(book: dict) -> int:
     the same source. Returns the number of pages changed.
     """
     changed = 0
-    for name in dict.fromkeys(book["spine"]):
-        data = book["entries"].get(name)
+    for name in dict.fromkeys(book.spine):
+        data = book.entries.get(name)
         if data is None or not re.search(rb"<span\b[^>]*\sstyle\s*=", data, re.IGNORECASE):
             continue
         soup = BeautifulSoup(data, "html.parser")
@@ -256,7 +258,7 @@ def normalize_inline_styles(book: dict) -> int:
             if not span.attrs:
                 span.unwrap()
         soup.smooth()
-        book["entries"][name] = restore_svg_case(str(soup), data.decode("utf-8", errors="replace")).encode("utf-8")
+        book.entries[name] = restore_svg_case(str(soup), data.decode("utf-8", errors="replace")).encode("utf-8")
         changed += 1
     return changed
 

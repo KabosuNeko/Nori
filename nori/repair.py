@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import html
 import posixpath
 import re
@@ -16,7 +17,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from nori.compare import IMAGE_ENDINGS, decode_loosely, image_hashes, outline
-from nori.epub import HTML_ENDINGS, is_safe_name, read_epub, structure_problems, write_epub
+from nori.epub import HTML_ENDINGS, Book, is_safe_name, read_epub, structure_problems, write_epub
 from nori.files import replace
 from nori.markup import ATOMIC_TAGS, iter_blocks
 
@@ -49,20 +50,20 @@ def _editable(data: bytes) -> str | None:
         return None
 
 
-def spine_text(book: dict) -> list:
-    return [outline(book["entries"].get(name, b""))[0] for name in book["spine"]]
+def spine_text(book: Book) -> list[str]:
+    return [outline(book.entries.get(name, b""))[0] for name in book.spine]
 
 
-def _pages(book: dict) -> list:
+def _pages(book: Book) -> list[str]:
     """Spine pages in reading order, then the other HTML files (nav, notes)."""
-    names = [n for n in dict.fromkeys(book["spine"]) if n in book["entries"]]
-    return names + [n for n in book["entries"] if n.lower().endswith(HTML_ENDINGS) and n not in names]
+    names = [n for n in dict.fromkeys(book.spine) if n in book.entries]
+    return names + [n for n in book.entries if n.lower().endswith(HTML_ENDINGS) and n not in names]
 
 
-def verify(before: dict, after: dict, renames: dict) -> None:
+def verify(before: Book, after: Book, renames: dict) -> None:
     """Raise ValueError unless text, structure and images survived unchanged."""
-    old = {**before, "entries": {renames.get(n, n): d for n, d in before["entries"].items()}}
-    if old["spine"] != after["spine"]:
+    old = dataclasses.replace(before, entries={renames.get(n, n): d for n, d in before.entries.items()})
+    if old.spine != after.spine:
         raise ValueError("thứ tự spine bị đổi")
     if not "".join(spine_text(old)).strip():
         raise ValueError("không đọc được chữ nào trong spine")
@@ -70,16 +71,16 @@ def verify(before: dict, after: dict, renames: dict) -> None:
     if pages != _pages(after):
         raise ValueError("danh sách trang bị đổi")
     for name in pages:
-        (old_text, old_tags), (new_text, new_tags) = outline(old["entries"][name]), outline(after["entries"][name])
+        (old_text, old_tags), (new_text, new_tags) = outline(old.entries[name]), outline(after.entries[name])
         if old_text != new_text:
             raise ValueError(f"chữ bị đổi: {name}")
         if old_tags != new_tags:
             raise ValueError(f"cấu trúc bị đổi: {name}")
-    if image_hashes(old["entries"]) != image_hashes(after["entries"]):
+    if image_hashes(old.entries) != image_hashes(after.entries):
         raise ValueError("ảnh bị đổi")
 
 
-def image_size(data: bytes) -> tuple | None:
+def image_size(data: bytes) -> tuple[int, int] | None:
     """(width, height) of a PNG, GIF or JPEG; None when it cannot be read."""
     try:
         if data[:8] == b"\x89PNG\r\n\x1a\n":
@@ -103,7 +104,7 @@ def image_size(data: bytes) -> tuple | None:
     return None
 
 
-def _fix_paths(path: Path, entries: dict, fixes, blockers: list) -> tuple:
+def _fix_paths(path: Path, entries: dict, fixes, blockers: list) -> tuple[dict[str, bytes], dict[str, str]]:
     """Fix mimetype and '..' names; every other structure problem blocks the repair."""
     renames = {}
     for problem in structure_problems(path):
@@ -228,14 +229,14 @@ def inspect_epub(path: Path) -> Result:
     """Work out every fix and finding for `path` in memory; writes nothing."""
     fixes, notes, blockers = (collections.defaultdict(list), collections.defaultdict(list), [])
     source = read_epub(path)
-    entries, renames = _fix_paths(path, source["entries"], fixes, blockers)
-    opf = ET.fromstring(source["entries"][source["opf_name"]])
+    entries, renames = _fix_paths(path, source.entries, fixes, blockers)
+    opf = ET.fromstring(source.entries[source.opf_name])
     epub3 = (opf.get("version") or "").startswith("3")
     book_title = " ".join((opf.findtext(".//{*}metadata//{*}title") or "").split())
-    book = {**source, "entries": entries, "opf_name": renames.get(source["opf_name"], source["opf_name"])}
+    book = dataclasses.replace(source, entries=entries, opf_name=renames.get(source.opf_name, source.opf_name))
     pages = _pages(book)
     for name in list(entries):
-        is_opf, is_ncx = name == book["opf_name"], name.lower().endswith(".ncx")
+        is_opf, is_ncx = name == book.opf_name, name.lower().endswith(".ncx")
         if not (is_opf or is_ncx or name in pages):
             continue
         text = _editable(entries[name])
@@ -254,7 +255,7 @@ def inspect_epub(path: Path) -> Result:
     if "META-INF/encryption.xml" in entries:
         notes["có META-INF/encryption.xml (font hoặc nội dung bị mã hóa)"].append("META-INF/encryption.xml")
     for name in pages:
-        _note_page(name, entries[name], name in book["spine"], notes)
+        _note_page(name, entries[name], name in book.spine, notes)
     for name, data in entries.items():
         if name.lower().endswith(IMAGE_ENDINGS) and not name.lower().endswith(".svg"):
             size = image_size(data)

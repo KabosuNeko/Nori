@@ -12,6 +12,7 @@ from unittest import mock
 from sample import make_sample
 
 from nori import __main__, model
+from nori.epub import Book
 from nori.model import Backend
 from nori.support import Support, parse_cast, parse_glossary
 from nori.translate import Job
@@ -78,7 +79,7 @@ class BookCase(unittest.TestCase):
         names = [f"c{i}" for i in range(1, len(pages) + 1)]
         support = Support(parse_glossary(glossary), parse_cast(cast), instructions, glossary)
         return Job(
-            {"spine": names, "entries": {n: p.encode() for n, p in zip(names, pages, strict=True)}},
+            Book({n: p.encode() for n, p in zip(names, pages, strict=True)}, names),
             Backend(),
             src,
             support,

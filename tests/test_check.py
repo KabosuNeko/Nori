@@ -87,10 +87,10 @@ class TestBook(BookCase):
     def test_usual_length_comes_from_the_story_and_reports_are_saved(self):
         text = "<p>" + "word " * 60 + "end.</p>"
         job = self.job(*[text] * 4)
-        for doc, times in zip(job.book["spine"], (60, 60, 60, 20), strict=True):
+        for doc, times in zip(job.book.spine, (60, 60, 60, 20), strict=True):
             write_text(job.cache_dir / f"{doc}.html", "<p>" + "chữ " * times + "hết.</p>")
         found = lint_book(job.book, job.cache_dir, "en", [])
-        self.assertEqual([[f.type for f in found[doc]] for doc in job.book["spine"]], [[], [], [], ["LENGTH"]])
+        self.assertEqual([[f.type for f in found[doc]] for doc in job.book.spine], [[], [], [], ["LENGTH"]])
         self.assertEqual(read_json(job.cache_dir / "c4.lint.json")["high"], 1)
 
 

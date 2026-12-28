@@ -9,8 +9,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 from nori import model
 from nori.cache import read_chapter, save_chapter
+from nori.epub import Book
 from nori.files import sha256
 from nori.markup import (
     ANY_TOKEN_RE,
@@ -75,7 +78,7 @@ _FILE_NAME_RE = re.compile(r"^(?:https?://|data:|\.\.?/)|\.(?:jpe?g|png|gif|webp
 class Job:
     """One book being translated, with everything that shapes the result."""
 
-    book: dict
+    book: Book
     backend: Backend
     src: str
     support: Support
@@ -85,10 +88,10 @@ class Job:
 
     def number(self, doc: str) -> int:
         """Spine number from 1, the one @ch rules count with."""
-        return self.book["spine"].index(doc) + 1
+        return self.book.spine.index(doc) + 1
 
     def source(self, doc: str) -> str:
-        return self.book["entries"][doc].decode("utf-8")
+        return self.book.entries[doc].decode("utf-8")
 
 
 @dataclass
@@ -171,7 +174,7 @@ def strip_fence(text: str) -> str:
     return text
 
 
-def parse_answer(answer: str, sources: list) -> list | None:
+def parse_answer(answer: str, sources: list) -> list[str] | None:
     """One translation per source, or None when the answer cannot be trusted.
 
     Asked for {"t": [...]}; {"translations": [...]} and lists of {id, text} also come back.
@@ -194,17 +197,19 @@ def parse_answer(answer: str, sources: list) -> list | None:
         }
         items = [by_id.get(i) for i in range(len(sources))]
     # A blank answer for a real source would erase the paragraph.
+    translations: list[str] = []
     for item, source in zip(items, sources, strict=True):
         if not isinstance(item, str) or (source.strip() and not item.strip()):
             return None
-    return items
+        translations.append(item)
+    return translations
 
 
 def request_text(sources: list, notes: str = "") -> str:
     return json.dumps({"b": sources, **({"ctx": notes} if notes else {})}, ensure_ascii=False)
 
 
-def drop_copied_notes(translations: list, notes: str) -> list:
+def drop_copied_notes(translations: list, notes: str) -> list[str]:
     """Remove a long line of the notes that the model put in front of a block."""
     lines = sorted((line.strip() for line in notes.splitlines() if len(line.strip()) >= 40), key=len, reverse=True)
     out = []
@@ -217,7 +222,7 @@ def drop_copied_notes(translations: list, notes: str) -> list:
 
 def translate_chunk(
     backend: Backend, system: str, plain_system: str, sources: list, notes: str = "", tail: str = ""
-) -> list:
+) -> list[str]:
     """Translate the blocks together. An answer that cannot be read halves them, down to one block asked for
     with `plain_system`; a failed request is raised, because asking for less would fail too."""
     ctx = notes_with_tail(notes, tail)
@@ -261,11 +266,11 @@ def ask_patiently(backend: Backend, system: str, user: str, **options) -> str:
     return model.ask(backend, system, user, **options)
 
 
-def clean_translations(translations: list, notes: str) -> list:
+def clean_translations(translations: list, notes: str) -> list[str]:
     return [_MARKER_RE.sub("", text) for text in drop_copied_notes(translations, notes)]
 
 
-def continued(sources: list, start: int) -> list:
+def continued(sources: list, start: int) -> list[str]:
     """The blocks from `start` on, with the markers prepare() gives the first blocks of a request."""
     before, rest = sources[:start], sources[start:]
     plain = [visible_without_brackets(_MARKER_RE.sub("", source)) for source in sources]
@@ -315,7 +320,7 @@ def _drop_first_word(text: str) -> str:
     return text.split(" ", 1)[1] if " " in text else text
 
 
-def prepare(job: Job, doc: str) -> tuple:
+def prepare(job: Job, doc: str) -> tuple[BeautifulSoup, list[Chunk]]:
     """(soup, chunks) of one chapter; no chunks when the page has no text."""
     soup, blocks = parse_page(job.source(doc), job.src)
     groups = build_chunks(blocks, CHUNK_CHARS, model.PROVIDERS[job.backend.provider].chunk_words, soup)
@@ -356,7 +361,7 @@ def prepare(job: Job, doc: str) -> tuple:
     return soup, chunks
 
 
-def chapter_config(job: Job, doc: str, source: bytes) -> dict:
+def chapter_config(job: Job, doc: str, source: bytes) -> dict[str, str | int]:
     """What shapes one chapter. Only the glossary and cast lines it is sent count, so a change
     points at the chapters it touches and not at the whole book."""
     _, blocks = parse_page(job.source(doc), job.src)

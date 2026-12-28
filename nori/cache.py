@@ -73,7 +73,7 @@ def retire(cache_dir: Path, docs: list) -> Path | None:
     return target
 
 
-def outdated(cache_dir: Path, configs: dict) -> tuple:
+def outdated(cache_dir: Path, configs: dict) -> tuple[dict[str, str], list[str]]:
     """({chapter: names of what changed}, [chapters whose setup was never recorded])."""
     changed, unknown = {}, []
     for doc, config in configs.items():

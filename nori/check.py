@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from nori.cache import LINT, chapter_file, read_chapter
+from nori.epub import Book
 from nori.files import write_json
 from nori.markup import SOURCE_MARKER_RE, is_scene_break, parse_page
 
@@ -61,15 +62,15 @@ class Page:
     def scene_breaks(self) -> int:
         return sum(is_scene_break(tag) for tag in self.soup.find_all(["hr", "p", "div"]))
 
-    def ids(self) -> set:
+    def ids(self) -> set[str]:
         return {tag["id"] for tag in self.soup.find_all(id=True)}
 
 
-def foreign_scripts(text: str) -> list:
+def foreign_scripts(text: str) -> list[str]:
     return [name for name, pattern in _SCRIPTS.items() if pattern.search(text)]
 
 
-def _structure(old: Page, new: Page) -> list:
+def _structure(old: Page, new: Page) -> list[Finding]:
     """The rewrite keeps all of this, so any difference is damage."""
     found = [
         (kind, f"{name}: {after}, bản gốc {before}")
@@ -87,7 +88,7 @@ def _structure(old: Page, new: Page) -> list:
     return [Finding("HIGH", kind, detail, old.quote(), new.quote()) for kind, detail in found]
 
 
-def _blocks(old: Page, new: Page) -> list:
+def _blocks(old: Page, new: Page) -> list[Finding]:
     """Text that is not a translation, and tokens of this tool left in the text."""
     found = []
     same_layout = len(old.blocks) == len(new.blocks)
@@ -115,7 +116,7 @@ def _blocks(old: Page, new: Page) -> list:
     return found
 
 
-def _length(old: Page, new: Page, usual_ratio: float | None) -> list:
+def _length(old: Page, new: Page, usual_ratio: float | None) -> list[Finding]:
     found = []
     ratio = len(new.text) / len(old.text)
     low, high = (usual_ratio * 0.65, usual_ratio * 1.35) if usual_ratio else (0.30, 4.5)
@@ -139,7 +140,7 @@ def _loose(text: str) -> str:
     return " ".join(re.sub(r"[^\w]|_", " ", text).split()).casefold()
 
 
-def _glossary(old: Page, new: Page, terms: Sequence) -> list:
+def _glossary(old: Page, new: Page, terms: Sequence) -> list[Finding]:
     found = []
     text, loose_text = new.text.casefold(), _loose(new.text)
     for term in terms:
@@ -175,7 +176,7 @@ def _glossary(old: Page, new: Page, terms: Sequence) -> list:
     return found
 
 
-def _style(new: Page) -> list:
+def _style(new: Page) -> list[Finding]:
     found = []
     for label, pattern in _STIFF.items():
         matches = [m[0] for m in pattern.finditer(new.text)]
@@ -187,7 +188,7 @@ def _style(new: Page) -> list:
 
 def lint_chapter(
     source: str, translation: str, src: str = "", glossary: Sequence = (), usual_ratio: float | None = None
-) -> list:
+) -> list[Finding]:
     old, new = Page(source, src), Page(translation, src)
     if not old.text:
         return []
@@ -202,11 +203,11 @@ def lint_chapter(
     ]
 
 
-def high(findings: list) -> list:
+def high(findings: list) -> list[Finding]:
     return [f for f in findings if f.severity == "HIGH"]
 
 
-def technical(findings: list) -> list:
+def technical(findings: list) -> list[Finding]:
     return [f for f in high(findings) if f.type in TECHNICAL]
 
 
@@ -222,11 +223,11 @@ def save_lint(cache_dir: Path, doc: str, findings: list) -> None:
     )
 
 
-def lint_book(book: dict, cache_dir: Path, src: str, glossary: list) -> dict:
+def lint_book(book: Book, cache_dir: Path, src: str, glossary: list) -> dict[str, list[Finding]]:
     """{chapter: findings} for every cached chapter; lengths are compared with the rest of the book."""
     pages = {
-        doc: (book["entries"][doc].decode("utf-8"), html)
-        for doc in dict.fromkeys(book["spine"])
+        doc: (book.entries[doc].decode("utf-8"), html)
+        for doc in dict.fromkeys(book.spine)
         if (html := read_chapter(cache_dir, doc)) is not None
     }
     ratios = {

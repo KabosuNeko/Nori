@@ -101,12 +101,12 @@ def main(argv=None) -> int:
 def open_job(path: Path, backend: Backend, src: str | None, cache_dir: Path, hint_once: bool = False) -> Job:
     """Read everything and prove that the book can be written again, before any request is paid for."""
     book = read_epub(path)
-    pages = {doc: book["entries"][doc] for doc in book["spine"] if doc in book["entries"]}
+    pages = {doc: book.entries[doc] for doc in book.spine if doc in book.entries}
     normalize_encoding(book)
     with tempfile.TemporaryDirectory() as tmp:
         write_epub(book, Path(tmp, "check.epub"), {})
     normalize_inline_styles(book)
-    job = Job(book, backend, src or book["lang"] or "en", load_support(path), cache_dir, hint_once)
+    job = Job(book, backend, src or book.lang or "en", load_support(path), cache_dir, hint_once)
     for doc, source in pages.items():
         if parse_page(job.source(doc), job.src)[1]:
             job.configs[doc] = chapter_config(job, doc, source)
@@ -145,7 +145,7 @@ def lint(job: Job) -> int:
 
 
 def dry_run(job: Job, out: Path) -> int:
-    print(f"{job.book['title']}: {len(job.book['spine'])} mục, {len(job.configs)} mục có chữ, nguồn {job.src}")
+    print(f"{job.book.title}: {len(job.book.spine)} mục, {len(job.configs)} mục có chữ, nguồn {job.src}")
     for doc in job.configs:
         chunks = prepare(job, doc)[1]
         print(f"  {job.number(doc)} {doc}: {sum(len(c.blocks) for c in chunks)} khối, {len(chunks)} lượt gọi")
@@ -167,7 +167,7 @@ def translate_book(job: Job, source: Path, out: Path, parallel: int, ask_model: 
     print_outdated(job)
 
     def one(doc: str) -> str | None:
-        started, label = time.time(), f"  [{job.number(doc)}/{len(job.book['spine'])}] {doc}"
+        started, label = time.time(), f"  [{job.number(doc)}/{len(job.book.spine)}] {doc}"
         try:
             html = translate_chapter(job, doc)
         except BackendError as e:

@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 from helpers import BookCase, FakeModel, page
 
 from nori import markup
+from nori.epub import Book
 from nori.translate import translate_source
 
 
@@ -13,9 +14,9 @@ class TestInlineStyles(unittest.TestCase):
     """Italics written as <span style> must reach the model as a token."""
 
     def run_on(self, body):
-        book = {"entries": {"a.html": f"<html><body>{body}</body></html>".encode()}, "spine": ["a.html"]}
+        book = Book({"a.html": f"<html><body>{body}</body></html>".encode()}, ["a.html"])
         changed = markup.normalize_inline_styles(book)
-        return changed, book["entries"]["a.html"].decode()
+        return changed, book.entries["a.html"].decode()
 
     def test_italic_and_bold_spans_become_tags(self):
         changed, out = self.run_on(

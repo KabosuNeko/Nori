@@ -1,6 +1,7 @@
 """Tests for repair.py. Every EPUB here is generated; no book content."""
 
 import contextlib
+import dataclasses
 import io
 import struct
 import tempfile
@@ -127,8 +128,8 @@ class TestSafety(RepairCase):
         real = epub.write_epub
 
         def faulty(book, out, changed):
-            entries = {n: d.replace(old, new) for n, d in book["entries"].items()}
-            real({**book, "entries": entries}, out, changed)
+            entries = {n: d.replace(old, new) for n, d in book.entries.items()}
+            real(dataclasses.replace(book, entries=entries), out, changed)
 
         with mock.patch.object(repair, "write_epub", faulty):
             code, text = self.run_cli("--out", self.out)
@@ -180,7 +181,7 @@ class TestSafety(RepairCase):
         make_epub(self.src, docs, spine=["a.htm", "b.xhtml"])
         book = epub.read_epub(self.src)
         self.assertEqual([t.strip() for t in repair.spine_text(book)], ["một", "hai"])
-        swapped = {**book, "spine": book["spine"][::-1]}
+        swapped = dataclasses.replace(book, spine=book.spine[::-1])
         with self.assertRaisesRegex(ValueError, "spine"):
             repair.verify(book, swapped, {})
 

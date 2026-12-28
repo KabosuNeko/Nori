@@ -28,12 +28,12 @@ except ModuleNotFoundError as e:
     sys.exit(f"LỖI: thiếu {e.name}. Cài một lần: uv sync --extra pdf")
 
 
-def natural_key(name: str) -> list:
+def natural_key(name: str) -> list[int | str]:
     """Sort key that puts chapter 2 before chapter 10."""
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
 
 
-def list_pdfs(directory: Path) -> list:
+def list_pdfs(directory: Path) -> list[Path]:
     return sorted((f for f in directory.iterdir() if f.suffix.lower() == ".pdf"), key=lambda f: natural_key(f.name))
 
 
@@ -128,7 +128,7 @@ def _line_from_chars(chars: list) -> str:
     return "".join(out)
 
 
-def extract_pages(pdf_path: Path) -> list:
+def extract_pages(pdf_path: Path) -> list[str]:
     """Text of every page; an empty page stays as "" so bookmarks keep pointing at the right one."""
     pages = []
     with pymupdf.open(pdf_path) as doc:
@@ -151,14 +151,14 @@ def extract_pages(pdf_path: Path) -> list:
     return pages
 
 
-def strip_repeated_lines(pages: list) -> list:
+def strip_repeated_lines(pages: list) -> list[str]:
     """Drop headers and footers: lines seen at the edge of many pages.
 
     Only the first and last two lines of a page count. A short file needs just two
     pages to agree, and a short reply inside the pages would be lost.
     """
 
-    def edge_rows(lines: list) -> set:
+    def edge_rows(lines: list) -> set[int]:
         rows = [i for i, ln in enumerate(lines) if ln.strip()]
         return set(rows[:2] + rows[-2:])
 
@@ -177,7 +177,7 @@ def strip_repeated_lines(pages: list) -> list:
     ]
 
 
-def split_by_toc(toc: list, pages: list) -> list:
+def split_by_toc(toc: list, pages: list) -> list[tuple[str, list[str]]]:
     """[(title, pages)] by top-level bookmark; [] when there is none.
 
     Pages before the first bookmark become a part of their own instead of being lost.
@@ -196,7 +196,7 @@ def split_by_toc(toc: list, pages: list) -> list:
     return chapters
 
 
-def pdf_metadata(pdf_path: Path) -> dict:
+def pdf_metadata(pdf_path: Path) -> dict[str, str]:
     with pymupdf.open(pdf_path) as doc:
         meta = doc.metadata or {}
     return {
