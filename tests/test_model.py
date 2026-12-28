@@ -1,5 +1,6 @@
 """Requests, keys, retries and cost."""
 import datetime
+import http.client
 import io
 import json
 import os
@@ -83,10 +84,19 @@ class TestAsk(unittest.TestCase):
 
     def test_other_failures_are_backend_errors(self):
         for answer in (http_error(503, "down"), http_error(403, "flagged"), urllib.error.URLError("no route"),
-                       TimeoutError("read timed out"), ok(None), io.BytesIO(b"{}"), io.BytesIO(b"<html>")):
+                       TimeoutError("read timed out"), http.client.IncompleteRead(b"{"), ok(None), io.BytesIO(b"{}"), io.BytesIO(b"<html>")):
             with self.subTest(answer), self.assertRaises(BackendError):
                 self.ask(answer)
             self.assertEqual(len(self.keys), 1)
+
+    def test_an_answer_cut_at_the_length_limit_is_not_an_answer(self):
+        def answer(reason):
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": "nửa câu"}, "finish_reason": reason}],
+                                          "usage": {"completion_tokens": 7}}).encode())
+        with self.assertRaisesRegex(model.AnswerCut, "cắt"):
+            self.ask(answer("length"))
+        self.assertEqual(len(self.keys), 1)
+        self.assertEqual(self.ask(answer("stop")), "nửa câu")
 
     def test_nothing_is_sent_once_the_run_is_stopping(self):
         self.addCleanup(model.STOP.clear)

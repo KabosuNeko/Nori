@@ -44,7 +44,7 @@ REVIEW_PROMPT = (
     "thì đó KHÔNG phải là lỗi, bất kể SOURCE viết gì.\n"
     "Chỉ trả về JSON object đó, KHÔNG giải thích thêm, KHÔNG dùng markdown fence."
 )
-REVIEW_CHARS = 50000  # of each text; the end of a longer chapter is not reviewed
+REVIEW_CHARS = 50000  # of each text in one request
 REVIEW_TEMPERATURE = 0.1
 REVIEW_TOKENS = 8000
 BLOCK_RETRY_HEADER = (
@@ -87,11 +87,13 @@ def review_chapter(job: Job, doc: str, html: str, ask_model: bool = True) -> tup
         notes.append(f"lint {len(high(findings))} HIGH")
     report = chapter_file(job.cache_dir, doc, REVIEW)
     if ask_model and saved_errors(job.cache_dir, doc) is None:
-        found = ask_review(job, doc, html)
-        write_json(report, {"errors": found})
+        found, unreviewed = ask_review(job, doc, html)
+        write_json(report, {"errors": found, **({"unreviewed": unreviewed} if unreviewed else {})})
         collect_terms(job.cache_dir, doc, found)
         count = len(high_errors(found))
         notes.append(f"QA {count} HIGH, {len(found) - count} LOW")
+        if unreviewed:
+            notes.append(unreviewed)
     return html, notes
 
 
@@ -170,24 +172,48 @@ def refuse_answer(source: str, answer: str, before: str) -> str:
 # The model's review
 
 
-def ask_review(job: Job, doc: str, html: str) -> list:
-    """Findings of the model, each with `quote_found`: False means it made the quote up."""
-    texts = [parse_page(job.source(doc))[0].get_text("\n"), parse_page(html)[0].get_text("\n")]
-    parts = [f"{name}:\n" + (text if len(text) <= REVIEW_CHARS else text[:REVIEW_CHARS] + "\n...(truncated)")
-             for name, text in zip(("SOURCE", "DST (bản dịch)"), texts)]
+def ask_review(job: Job, doc: str, html: str) -> tuple:
+    """(findings, what was not reviewed or ''). A finding has `quote_found`: False means the model made the quote up."""
+    pages = [parse_page(job.source(doc)), parse_page(html)]
+    texts = [soup.get_text("\n") for soup, _ in pages]
+    parts, unreviewed = review_parts(texts, *([block.get_text("\n") for block in blocks] for _, blocks in pages))
     cast = job.support.cast.full(job.number(doc))
-    parts += [f"{name}:\n{text}" for name, text in (
+    support = [f"{name}:\n{text}" for name, text in (
         ("GLOSSARY", job.support.glossary_text), ("CAST", cast + "\n" if cast else ""),
         ("INSTRUCTIONS", job.support.instructions)) if text]
-    answer = model.ask(job.backend, REVIEW_PROMPT, "\n\n".join(parts), temperature=REVIEW_TEMPERATURE,
-                       max_tokens=REVIEW_TOKENS, json_mode=True)
-    found = read_errors(answer)
-    if found is None:
-        # Saving it would mark the chapter as reviewed with 0 errors forever.
-        raise BackendError(f"QA trả lời không có danh sách lỗi: {answer[:120]!r}")
+    found = []
+    for source, translation in parts:
+        user = "\n\n".join([f"SOURCE:\n{source}", f"DST (bản dịch):\n{translation}", *support])
+        answer = model.ask(job.backend, REVIEW_PROMPT, user, temperature=REVIEW_TEMPERATURE,
+                           max_tokens=REVIEW_TOKENS, json_mode=True)
+        errors = read_errors(answer)
+        if errors is None:
+            # Saving it would mark the chapter as reviewed with 0 errors forever.
+            raise BackendError(f"QA trả lời không có danh sách lỗi: {answer[:120]!r}")
+        found += errors
     if job.src in ("ja", "zh"):  # the model quotes without the readings
         texts[0] += "\n" + parse_page(job.source(doc), job.src)[0].get_text("\n")
-    return [{**error, "quote_found": quote_found(error, *texts)} for error in found]
+    return [{**error, "quote_found": quote_found(error, *texts)} for error in found], unreviewed
+
+
+def review_parts(texts: list, source_blocks: list, blocks: list) -> tuple:
+    """([(source, translation)], what is left out or ''): a long chapter is cut between blocks, both sides alike.
+
+    A block is never cut, so one longer than REVIEW_CHARS makes a part of its own.
+    """
+    if max(map(len, texts)) <= REVIEW_CHARS:
+        return [tuple(texts)], ""
+    if len(source_blocks) != len(blocks):
+        cut = tuple(text if len(text) <= REVIEW_CHARS else text[:REVIEW_CHARS] + "\n...(truncated)" for text in texts)
+        return [cut], (f"chưa QA sau ký tự {REVIEW_CHARS} vì số khối lệch "
+                       f"(bản gốc {len(texts[0])}, bản dịch {len(texts[1])} ký tự)")
+    parts = [([], [])]
+    for pair in zip(source_blocks, blocks):
+        if parts[-1][0] and any(len("\n".join([*side, text])) > REVIEW_CHARS for side, text in zip(parts[-1], pair)):
+            parts.append(([], []))
+        for side, text in zip(parts[-1], pair):
+            side.append(text)
+    return [("\n".join(source), "\n".join(translation)) for source, translation in parts], ""
 
 
 def read_errors(answer: str) -> list | None:

@@ -9,9 +9,6 @@ import hashlib
 import os
 import posixpath
 import re
-import sys
-import xml.etree.ElementTree as ET
-import zipfile
 from html.parser import HTMLParser
 
 from bs4.dammit import UnicodeDammit
@@ -219,10 +216,6 @@ def main(argv=None) -> int:
     parser.add_argument("--ignore-punctuation", action="store_true",
                         help="bỏ qua kiểu ngoặc, dấu lửng và khoảng trắng quanh dấu câu")
     args = parser.parse_args(argv)
-    try:
-        found = compare_epubs(args.before, args.after, args.ignore_punctuation)
-    except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
-        print(f"LỖI: {e}", file=sys.stderr)
-        return 1
+    found = compare_epubs(args.before, args.after, args.ignore_punctuation)
     print_comparison(found)
     return 1 if found else 0

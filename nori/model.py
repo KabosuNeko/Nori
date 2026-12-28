@@ -5,6 +5,7 @@ A run never switches provider by itself: another host changes the wording mid-bo
 from __future__ import annotations
 
 import datetime
+import http.client
 import json
 import os
 import threading
@@ -54,6 +55,10 @@ DEEPSEEK_PEAK_UTC = ((1, 4), (6, 10))
 
 class BackendError(RuntimeError):
     """A request failed; the next one may work."""
+
+
+class AnswerCut(BackendError):
+    """The answer reached the token limit: the same request would be cut again, a shorter one may fit."""
 
 
 class BackendUnusable(BackendError):
@@ -242,15 +247,18 @@ def ask(backend: Backend, system: str, user: str, *, temperature: float = TEMPER
                 else:
                     raise BackendError(problem) from e
                 continue
-            except OSError as e:  # URLError, and the timeouts and resets urlopen leaves raw
+            except (OSError, http.client.HTTPException) as e:  # URLError, a timeout, a connection cut in the middle
                 raise BackendError(f"{about.label}: {e}") from e
             except ValueError as e:
                 raise BackendError(f"{about.label}: trả lời không phải JSON") from e
             account_usage(answer.get("usage"))
             try:
-                content = answer["choices"][0]["message"]["content"]
+                choice = answer["choices"][0]
+                content, reason = choice["message"]["content"], choice.get("finish_reason")
             except (KeyError, IndexError, TypeError):
-                content = None
+                content = reason = None
+            if reason == "length":
+                raise AnswerCut(f"{about.label}: trả lời bị cắt vì quá dài")
             if not isinstance(content, str):
                 raise BackendError(f"{about.label}: trả lời không có chữ: {json.dumps(answer)[:200]}")
             return content

@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from urllib.parse import unquote
 
-from nori.files import replace
+from nori.files import FILE_ERRORS, replace
 
 HTML_ENDINGS = (".xhtml", ".html", ".htm")
 MIMETYPE = b"application/epub+zip"
@@ -26,7 +26,9 @@ def read_epub(path) -> dict:
     try:
         with zipfile.ZipFile(path) as z:
             entries = {name: z.read(name) for name in z.namelist()}
-    except zipfile.BadZipFile as e:
+    except OSError:
+        raise
+    except (*FILE_ERRORS, RuntimeError) as e:  # RuntimeError: a password, or a compression zipfile does not know
         raise ValueError(f"không phải EPUB: file zip hỏng, {e}") from None
     opf_name, package = _package(entries)
     base = posixpath.dirname(opf_name)
@@ -127,7 +129,7 @@ def structure_problems(path) -> list:
         with zipfile.ZipFile(path) as z:
             infos = z.infolist()
             entries = {info.filename: z.read(info) for info in infos}
-    except (OSError, zipfile.BadZipFile) as e:
+    except (*FILE_ERRORS, RuntimeError) as e:
         return [f"không đọc được file zip: {e}"]
     if not infos:
         return ["file zip trống"]

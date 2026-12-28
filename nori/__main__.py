@@ -2,6 +2,8 @@
 import importlib
 import sys
 
+from nori.files import FILE_ERRORS
+
 COMMANDS = {
     "status": ("workspace.status", "sách trong books/<tên>/ đã tới bước nào, bước kế là gì"),
     "text": ("workspace.text", "tách chữ bản gốc, đánh số theo spine"),
@@ -28,7 +30,16 @@ def main() -> int:
         return 0 if name in ("-h", "--help") else 2
     # Imported on demand: pdf needs packages the rest does not.
     module, function = COMMANDS[name][0].split(".")
-    return getattr(importlib.import_module(f"nori.{module}"), function)(sys.argv[2:]) or 0
+    return call(getattr(importlib.import_module(f"nori.{module}"), function), sys.argv[2:])
+
+
+def call(command, argv: list) -> int:
+    """The one place that reports a file no command could use."""
+    try:
+        return command(argv) or 0
+    except FILE_ERRORS as e:
+        print(f"LỖI: {e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

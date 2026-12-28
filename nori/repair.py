@@ -8,7 +8,6 @@ import os
 import posixpath
 import re
 import struct
-import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -297,17 +296,13 @@ def main(argv=None) -> int:
     parser.add_argument("epub")
     parser.add_argument("--out", help="ghi bản đã sửa ra file mới; không được trùng file đã có")
     args = parser.parse_args(argv)
-    try:
-        if args.out and os.path.lexists(args.out):
-            raise ValueError(f"file đã tồn tại: {args.out}")
-        result = inspect_epub(args.epub)
-        print_report(args.epub, result)
-        if args.out and not (result.fixes or result.blockers):
-            print("\nKhông có gì để sửa, không ghi file.")
-        elif args.out:
-            apply_fixes(args.epub, result, args.out)
-            print(f"\nĐã ghi: {args.out}\nChữ, cấu trúc và ảnh khớp bản gốc. LƯU Ý: chưa chạy EPUBCheck.")
-    except (OSError, ValueError, ET.ParseError, zipfile.BadZipFile) as e:
-        print(f"LỖI: {e}. Không ghi file.", file=sys.stderr)
-        return 1
+    if args.out and os.path.lexists(args.out):
+        raise ValueError(f"file đã tồn tại: {args.out}")
+    result = inspect_epub(args.epub)
+    print_report(args.epub, result)
+    if args.out and not (result.fixes or result.blockers):
+        print("\nKhông có gì để sửa, không ghi file.")
+    elif args.out:
+        apply_fixes(args.epub, result, args.out)
+        print(f"\nĐã ghi: {args.out}\nChữ, cấu trúc và ảnh khớp bản gốc. LƯU Ý: chưa chạy EPUBCheck.")
     return 0

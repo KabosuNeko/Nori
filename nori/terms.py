@@ -7,7 +7,6 @@ Chỉ là gợi ý để người hoặc agent chọn: có cả từ thường k
 import argparse
 import collections
 import re
-import sys
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -32,13 +31,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori terms", description=__doc__.splitlines()[0])
     parser.add_argument("folder", type=Path, help="books/<tên>, có source.epub")
     source = parser.parse_args(argv).folder / "source.epub"
-    try:
-        book = read_epub(source)
-        normalize_encoding(book)
-        glossary = load_support(source).glossary
-    except (OSError, ValueError) as e:
-        print(f"LỖI: {e}", file=sys.stderr)
-        return 1
+    book = read_epub(source)
+    normalize_encoding(book)
+    glossary = load_support(source).glossary
     text = "\n".join(BeautifulSoup(book["entries"].get(n, b""), "html.parser").get_text(" ") for n in book["spine"])
     terms = sorted({name for term in glossary for name in term.names}, key=len, reverse=True)
     targets = collections.defaultdict(dict)

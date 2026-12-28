@@ -6,6 +6,13 @@ import json
 import os
 import tempfile
 import time
+import xml.etree.ElementTree as ET
+import zipfile
+import zlib
+from pathlib import Path
+
+# What an unreadable or unwritable file raises; __main__ turns it into one line.
+FILE_ERRORS = (OSError, ValueError, ET.ParseError, zipfile.BadZipFile, zlib.error, EOFError)
 
 
 def refuse_overwrite(out, *inputs) -> None:
@@ -46,7 +53,8 @@ def write_text(path, text: str) -> None:
             os.fsync(f.fileno())
         replace(tmp, path)
     except BaseException:
-        os.unlink(tmp)
+        if os.path.exists(tmp):  # gone when only the last fsync failed
+            os.unlink(tmp)
         raise
 
 
@@ -61,6 +69,11 @@ def read_json(path, default=None):
             return json.load(f)
     except (OSError, ValueError):
         return default
+
+
+def is_recorded(path: Path, record: Path) -> bool:
+    """`record` is the output of sha256sum; the names in it may have moved since."""
+    return sha256(path.read_bytes()) in record.read_text(encoding="utf-8")
 
 
 def sha256(data) -> str:
