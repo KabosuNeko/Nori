@@ -12,6 +12,9 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup, NavigableString
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import translate_epub as te  # noqa: E402
+
 BLOCKS = ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "dt", "dd", "blockquote", "figcaption", "div")
 # Smileys and addresses keep their own spacing.
 KEEP = re.compile(r"(?<!\w)[:=;][\]3vDPp()<>|]+|\S*(?:://|www\.|@)\S*")
@@ -170,7 +173,7 @@ def fix_page(markup: str) -> tuple:
     for block in soup.find_all(BLOCKS):
         if not block.find(BLOCKS) and not fix_block(block, counts):
             unpaired.append(block.get_text())
-    return (str(soup) if str(soup) != before else markup), counts, unpaired
+    return (te.restore_svg_case(str(soup), markup) if str(soup) != before else markup), counts, unpaired
 
 
 def main() -> int:

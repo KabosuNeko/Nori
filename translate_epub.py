@@ -227,10 +227,13 @@ def _api_key(name: str, keys: list, rotate: bool = True) -> str:
             _KEY_IDX[name] += 1
     return key
 
-INLINE_TAGS = ("a", "i", "em", "b", "strong", "u", "sup", "sub", "ruby", "rt", "rp", "span", "code")
+INLINE_TAGS = ("a", "i", "em", "b", "strong", "u", "sup", "sub", "ruby", "rt", "rp", "span", "code",
+               "small", "big", "s", "strike", "del", "ins", "q", "cite", "mark", "abbr", "dfn", "kbd", "samp",
+               "var", "tt", "time", "bdi", "bdo")
+# `id` is kept on every inline tag: it may be the target of a note link.
 KEEP_ATTRS = {
-    "a": ("href", "id", "title"),
-    "span": ("class",),
+    "a": ("href", "id", "title", "epub:type"),
+    "span": ("id", "class"),
 }
 # Elements that carry no translatable text of their own and must not be rebuilt
 # from model output: the model gets an opaque [[#N tag]] placeholder and the
@@ -1110,29 +1113,22 @@ def iter_blocks(soup: BeautifulSoup):
     instead, and then its nested blocks are skipped for the same reason.
     """
     _wrap_orphan_text(soup)
+    blocks = BLOCK_TAGS + ("div",)
     covered = set()
-    for tag in soup.find_all(BLOCK_TAGS):
+    for tag in soup.find_all(blocks):
         if any(id(a) in covered for a in tag.parents):
             continue
-        if tag.find(BLOCK_TAGS) and not any(
-                isinstance(c, str) and not _is_hidden(c) and c.strip() for c in tag.contents):
+        if tag.find(blocks) and (tag.name == "div" or not any(
+                isinstance(c, str) and not _is_hidden(c) and c.strip() for c in tag.contents)):
             # Its label may sit in an inline tag (nested TOC: li > a + ol); yield
             # that tag alone so the nested list keeps its structure.
             for child in tag.find_all(INLINE_TAGS, recursive=False):
-                if child.get_text().strip() and not child.find(BLOCK_TAGS + ("div",)):
+                if child.get_text().strip() and not child.find(blocks):
                     yield child
             continue
         if tag.get_text(" ", strip=False).strip():
             covered.add(id(tag))
             yield tag
-    for div in soup.find_all("div"):
-        if any(id(a) in covered for a in div.parents):
-            continue
-        if div.find(BLOCK_TAGS) or div.find("div"):
-            continue
-        if div.get_text(" ", strip=False).strip():
-            covered.add(id(div))
-            yield div
 
 
 def strip_furigana(html_or_soup):
@@ -1167,6 +1163,24 @@ def _esc_attr(value) -> str:
             .replace("[", "&#91;").replace("]", "&#93;"))
 
 
+_SVG_RE = re.compile(r"<(?:\w+:)?svg\b.*?</(?:\w+:)?svg\s*>", re.DOTALL | re.IGNORECASE)
+_SVG_NAME_RE = re.compile(r"""(</?(?:\w+:)?)([A-Za-z]+)(?=[\s/>])|(\s)([A-Za-z]+)(?=\s*=\s*["'])""")
+
+
+def restore_svg_case(markup: str, source: str) -> str:
+    """Put back names such as viewBox: the HTML parser lowercases them and the drawing breaks."""
+    names = {name.lower(): name for svg in _SVG_RE.findall(source)
+             for m in _SVG_NAME_RE.finditer(svg) for name in [m[2] or m[4]] if name != name.lower()}
+    if not names:
+        return markup
+
+    def name(m):
+        found = m[2] or m[4]
+        return (m[1] or m[3]) + names.get(found.lower(), found)
+
+    return _SVG_RE.sub(lambda svg: _SVG_NAME_RE.sub(name, svg[0]), markup)
+
+
 def normalize_inline_styles(book: dict) -> int:
     """Turn <span style> italics and bold into <i>/<b>, in memory, before translation.
 
@@ -1194,7 +1208,7 @@ def normalize_inline_styles(book: dict) -> int:
             if not span.attrs:
                 span.unwrap()
         soup.smooth()
-        book["entries"][name] = str(soup).encode("utf-8")
+        book["entries"][name] = restore_svg_case(str(soup), data.decode("utf-8", errors="replace")).encode("utf-8")
         changed += 1
     return changed
 
@@ -1217,7 +1231,7 @@ def protect_node(node, table: dict) -> str:
     if name in INLINE_TAGS:
         parts = []
         for k, v in node.attrs.items():
-            if k not in KEEP_ATTRS.get(name, ()):
+            if k not in KEEP_ATTRS.get(name, ("id",)):
                 continue
             # BeautifulSoup stores class/rel as lists -> join to one value.
             if isinstance(v, list):
@@ -1284,7 +1298,7 @@ def sanitize_inner(html_str: str):
     for tag in soup.find_all(True):
         name = tag.name.lower()
         if name in INLINE_TAGS:
-            keep = KEEP_ATTRS.get(name, ())
+            keep = KEEP_ATTRS.get(name, ("id",))
             for attr in list(tag.attrs):
                 if attr not in keep:
                     del tag[attr]
@@ -2672,6 +2686,11 @@ def lint_chapter(src_html: str, dst_html: str, src_lang: str = "", dst_lang: str
             "HIGH", "STRUCTURE",
             f"<br> count {len(dst_soup.find_all('br'))} != source {len(src_soup.find_all('br'))}",
             first_src_quote(), first_dst_quote()))
+    lost_ids = {t["id"] for t in src_soup.find_all(id=True)} - {t["id"] for t in dst_soup.find_all(id=True)}
+    if lost_ids:
+        findings.append(_lint_finding(
+            "HIGH", "STRUCTURE", "lost id: " + ", ".join(sorted(lost_ids)[:5]),
+            first_src_quote(), first_dst_quote()))
     src_scenes = sum(1 for b in src_soup.find_all(["hr", "p", "div"])
                      if _is_scene_break_block(b))
     dst_scenes = sum(1 for b in dst_soup.find_all(["hr", "p", "div"])
@@ -3780,6 +3799,10 @@ def main():
     if args.cache_dir and not args.no_cache and write_meta_allowed:
         write_cache_model(args.cache_dir, args.model)
         write_cache_meta(args.cache_dir, fingerprint, cache_payload)
+
+    for doc, html in changed.items():
+        source = book["entries"][doc].decode("utf-8", errors="replace")
+        changed[doc] = restore_svg_case(html.decode("utf-8"), source).encode("utf-8")
 
     try:
         set_epub_lang(book, dst)

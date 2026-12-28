@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import types
 import unittest
 import zipfile
 from unittest import mock
@@ -55,6 +56,12 @@ def run_main(*argv, model=None):
         except SystemExit as e:
             code = e.code or 0
     return code, out.getvalue(), err.getvalue()
+
+
+NO_CACHE = types.SimpleNamespace(
+    src="en", dst="vi", model="m", provider="openrouter", temperature=0.3, max_tokens=100, timeout=5, retries=0,
+    openrouter_delay=0, deepseek_delay=0, chunk_size=16000, chunk_words=2500, cache_dir=None, no_cache=True,
+    hint_once_per_chunk=False)
 
 
 class InTempDir(unittest.TestCase):
@@ -117,3 +124,51 @@ class TestDeclaredEncoding(InTempDir):
         book = {"entries": {"a.xhtml": data}, "spine": ["a.xhtml"]}
         te.normalize_encoding(book)
         self.assertIs(book["entries"]["a.xhtml"], data)
+
+
+class TestMarkupSurvives(InTempDir):
+    def translate(self, body):
+        book = {"entries": {"a.xhtml": page(body).encode()}, "spine": ["a.xhtml"]}
+        with mock.patch.object(te, "translate", side_effect=fake_model()):
+            out = te.translate_document(book, "a.xhtml", NO_CACHE, "", "", "")
+        return te.restore_svg_case(out, book["entries"]["a.xhtml"].decode())
+
+    def test_link_targets_and_note_links_survive(self):
+        out = self.translate('<p>One<sup id="n1">1</sup> <span id="m">two</span> '
+                             '<a epub:type="noteref" href="#n1">3</a></p>')
+        for kept in ('<sup id="n1">', '<span id="m">', 'epub:type="noteref"'):
+            self.assertIn(kept, out)
+
+    def test_divs_in_a_wrapper_stay_separate_paragraphs(self):
+        for wrapper in ("blockquote", "li", "td"):
+            out = self.translate(f"<{wrapper}><div>First.</div><div>Second.</div></{wrapper}>")
+            self.assertIn("<div>[VI] First.</div><div>[VI] Second.</div>", out, wrapper)
+
+    def test_quote_and_small_text_tags_survive(self):
+        body = "<p>A <q>b</q> <small>c</small> <s>d</s> <cite>e</cite></p>"
+        self.assertIn(body.replace("A ", "[VI] A ", 1), self.translate(body))
+
+    def test_svg_keeps_its_case(self):
+        svg = '<svg viewBox="0 0 9 9"><linearGradient id="g"></linearGradient><text>Hello World</text></svg>'
+        out = self.translate(f"<div>{svg}</div><p>viewbox World</p>")
+        self.assertIn('viewBox="0 0 9 9"', out)
+        self.assertIn("<linearGradient", out)
+        self.assertIn("</linearGradient>", out)
+        self.assertIn("viewbox World", out)
+
+    def test_blocks_are_sent_in_reading_order(self):
+        soup = te.BeautifulSoup("<body><div>1</div><p>2</p><div>3</div></body>", "html.parser")
+        self.assertEqual([b.get_text() for b in te.iter_blocks(soup)], ["1", "2", "3"])
+
+    def test_lint_reports_a_lost_link_target(self):
+        found = te.lint_chapter('<p>Aa <a id="x" href="#y">b</a>.</p>', '<p>Bb <a href="#y">c</a>.</p>')
+        self.assertEqual([(f["severity"], f["type"]) for f in found], [("HIGH", "STRUCTURE")])
+
+    def test_whole_book_output_restores_svg_case_from_an_older_cache(self):
+        make_book(self.path("a.epub"), {"chap1": page('<div><svg viewBox="0 0 1 1"></svg></div><p>Hi.</p>').encode()})
+        os.mkdir(self.path("c"))
+        with open(self.path("c", "OEBPS__chap1.xhtml.html"), "w", encoding="utf-8") as f:
+            f.write(page('<div><svg viewbox="0 0 1 1"></svg></div><p>Chào.</p>'))
+        run_main(self.path("a.epub"), "--cache-dir", self.path("c"), "--out", self.path("v.epub"))
+        with zipfile.ZipFile(self.path("v.epub")) as z:
+            self.assertIn(b"viewBox", z.read("OEBPS/chap1.xhtml"))
