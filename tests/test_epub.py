@@ -112,6 +112,14 @@ class TestWrites(unittest.TestCase):
         epub.normalize_encoding(book)
         self.assertIs(book["entries"]["a.xhtml"], data)
 
+    def test_a_file_that_is_not_a_zip_is_a_value_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.epub")
+            with open(path, "w") as f:
+                f.write("khong phai zip")
+            with self.assertRaisesRegex(ValueError, "zip"):
+                epub.read_epub(path)
+
     def test_links_never_leave_the_book(self):
         for base, href, name in (("OEBPS", "a%20b.xhtml#x", "OEBPS/a b.xhtml"), ("OEBPS/t", "../i/./a.png", "OEBPS/i/a.png"),
                                  ("", "../../a", "a"), ("OEBPS", "/a", "OEBPS/a")):

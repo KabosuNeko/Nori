@@ -23,8 +23,11 @@ def resolve_href(base_dir: str, href: str) -> str:
 
 def read_epub(path) -> dict:
     """{entries: {name: bytes}, spine: [name], opf_name, lang, title}; ValueError when it is not an EPUB."""
-    with zipfile.ZipFile(path) as z:
-        entries = {name: z.read(name) for name in z.namelist()}
+    try:
+        with zipfile.ZipFile(path) as z:
+            entries = {name: z.read(name) for name in z.namelist()}
+    except zipfile.BadZipFile as e:
+        raise ValueError(f"không phải EPUB: file zip hỏng, {e}") from None
     opf_name, package = _package(entries)
     base = posixpath.dirname(opf_name)
     manifest = {item.get("id"): item.get("href") for item in package.iterfind("{*}manifest/{*}item")}
