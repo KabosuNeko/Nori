@@ -15,7 +15,7 @@ from bs4 import BeautifulSoup
 from nori import compare
 from nori.__main__ import call
 from nori.epub import HTML_ENDINGS, read_epub
-from nori.files import refuse_overwrite, sha256, write_json
+from nori.files import is_recorded, refuse_overwrite, sha256, write_json
 from nori.markup import is_scene_break
 from nori.punctuation import fix_page
 
@@ -150,11 +150,14 @@ def main(argv=None) -> int:
         status["EPUBCheck"] = "CHƯA CHẠY, không có lệnh epubcheck"
 
     recorded = folder / "source.sha256"
-    if recorded.is_file():
-        same = subprocess.run(["sha256sum", "--quiet", "-c", str(recorded)], cwd=ROOT).returncode == 0
-        status["Bản gốc không đổi"] = "ĐẠT" if same else "CHƯA ĐẠT"
-    else:
+    if not recorded.is_file():
         status["Bản gốc không đổi"] = "CHƯA KIỂM TRA, thiếu source.sha256"
+    elif is_recorded(before, recorded):
+        names = [line[66:] for line in recorded.read_text(encoding="utf-8").splitlines()]
+        moved = [name for name in names if not (ROOT / name).exists() and not (folder / name).exists()]
+        status["Bản gốc không đổi"] = "ĐẠT" + (f", đã dời đi: {', '.join(moved)}" if moved else "")
+    else:
+        status["Bản gốc không đổi"] = "CHƯA ĐẠT, source.epub khác mã đã ghi"
 
     if pages and shutil.which("firefox"):
         with tempfile.TemporaryDirectory(dir=folder) as tmp:

@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from nori.cache import LINT, PAGE, REVIEW, chapter_file, outdated, read_chapter, retire
-from nori.files import FILE_ERRORS, read_json, sha256, write_text
+from nori.files import FILE_ERRORS, is_recorded, read_json, sha256, write_text
 from nori.markup import parse_page
 from nori.model import Backend
 from nori.review import high_errors, saved_errors
@@ -148,7 +148,7 @@ def original_step(folder: Path) -> tuple:
     name = "bản gốc nguyên vẹn"
     if not recorded.exists():
         return name, "chưa có source.sha256", f"ghi sha256sum của file nguồn và source.epub vào {recorded}"
-    if sha256((folder / "source.epub").read_bytes()) not in recorded.read_text(encoding="utf-8"):
+    if not is_recorded(folder / "source.epub", recorded):
         return name, "source.epub khác mã đã ghi", "dừng và báo: bản gốc đã bị đổi"
     return name, "", ""
 

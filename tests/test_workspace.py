@@ -4,6 +4,7 @@ import os
 import time
 import unittest
 import zipfile
+from unittest import mock
 
 from helpers import BookCase, FakeModel, make_book
 
@@ -113,6 +114,22 @@ class TestStatus(FolderCase):
             "formatted_sha256": hashlib.sha256((self.folder / "formatted.epub").read_bytes()).hexdigest(), "results": {"A": "ĐẠT"}})
         os.utime(self.folder / "formatted.epub", (later, later))
         self.assertIn("mở từng ảnh", self.next_step())
+
+    def test_pack_and_status_agree_on_the_original(self):
+        """The download was filed away after its sum was recorded; that is not damage to source.epub."""
+        with zipfile.ZipFile(self.folder / "source.epub") as z:
+            z.extractall(self.folder / "work")
+        mine = (self.folder / "source.sha256").read_text(encoding="utf-8")
+        moved = "0" * 64 + "  books/khong-con/Sách tải về.epub\n"
+        for recorded, result in ((mine, "Bản gốc không đổi: ĐẠT\n"),
+                                 (moved + mine, "Bản gốc không đổi: ĐẠT, đã dời đi: books/khong-con/Sách tải về.epub\n"),
+                                 (moved, "Bản gốc không đổi: CHƯA ĐẠT, source.epub khác mã đã ghi\n")):
+            with self.subTest(recorded):
+                self.write("source.sha256", text=recorded)
+                with mock.patch("shutil.which", return_value=None):  # epubcheck has nothing to say here
+                    self.assertIn(result, self.run_command(pack.main, self.folder)[1])
+                self.next_step()
+                self.assertEqual("source.epub khác mã đã ghi" in self.shown, "CHƯA ĐẠT" in result)
 
     def test_a_format_folder_is_known_by_its_files_when_the_language_is_wrong(self):
         with zipfile.ZipFile(self.folder / "source.epub") as z:
