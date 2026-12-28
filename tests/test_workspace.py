@@ -19,11 +19,11 @@ class TestRetire(BookCase):
         others = {"a.x.html.html", "b.html", "manifest.json"}
         for name in mine | others:
             write_text(cache / name, name)
-        for round_ in ("lan-1", "lan-2"):
+        for round_ in ("run-1", "run-2"):
             write_text(cache / "a.x.html", round_)
-            self.assertEqual(retire(cache, ["a.x"]), self.dir / "cache-cu" / round_)
+            self.assertEqual(retire(cache, ["a.x"]), self.dir / "old-cache" / round_)
             self.assertEqual(set(os.listdir(cache)), others)
-        self.assertEqual(set(os.listdir(self.dir / "cache-cu" / "lan-1")), mine)
+        self.assertEqual(set(os.listdir(self.dir / "old-cache" / "run-1")), mine)
         self.assertIsNone(retire(cache, ["a.x"]))
 
 
@@ -110,7 +110,7 @@ class TestStatus(FolderCase):
         self.next_step()
         self.assertIn("work/ sửa sau lần kiểm tra cuối", self.shown)
         write_json(self.folder / "check.json", {
-            "sau_sha256": hashlib.sha256((self.folder / "formatted.epub").read_bytes()).hexdigest(), "ket_qua": {"A": "ĐẠT"}})
+            "formatted_sha256": hashlib.sha256((self.folder / "formatted.epub").read_bytes()).hexdigest(), "results": {"A": "ĐẠT"}})
         os.utime(self.folder / "formatted.epub", (later, later))
         self.assertIn("mở từng ảnh", self.next_step())
 
@@ -138,7 +138,7 @@ class TestRetranslate(FolderCase):
         code, out, _ = self.run_command(workspace.retranslate, self.folder, "2")
         self.assertEqual(code, 0)
         self.assertIn("Bỏ dòng của chương 2 trong address.md", out)
-        self.assertTrue((self.folder / "cache-cu" / "lan-1" / "OEBPS__chap2.xhtml.qa.json").exists())
+        self.assertTrue((self.folder / "old-cache" / "run-1" / "OEBPS__chap2.xhtml.qa.json").exists())
         self.translate()
         self.assertEqual(self.fake.sent.count("QA"), 1)
         self.assertTrue(all("Chapter One" not in text for text in self.fake.sent))

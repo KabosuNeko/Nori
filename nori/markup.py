@@ -557,9 +557,8 @@ def build_chunks(blocks: list, max_chars: int, max_words: int = 0,
     either, or when the next sibling is a scene divider / <hr> so a POV or
     scene change never shares one request. A single block already above a
     limit is split into same-tag parts (needs `soup`) so no request ever
-    exceeds them, even for one huge paragraph. Keeping requests bounded by
-    source words (default 2500 via --chunk-words) matters for CJK sources,
-    where 8000 chars is ~8000 words.
+    exceeds them, even for one huge paragraph. The word limit is what bounds
+    CJK sources, where every character counts as a word.
     """
     chunks, cur, cur_len, cur_words = [], [], 0, 0
     for b in blocks:

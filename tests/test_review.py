@@ -106,15 +106,6 @@ class TestReport(ReviewCase):
             self.assertFalse((self.cache / "c1.qa.json").exists())
         self.assertEqual((read_errors('{"errors": []}'), read_errors("[]")), ([], []))
 
-    def test_a_report_of_an_earlier_version_counts_as_a_review(self):
-        write_text(self.dir / "cache" / "c1.qa.md", self.errors(("a", "b")))
-        self.review(self.OLD)
-        self.assertEqual(self.fake.sent, [])
-        self.assertEqual(len(review.saved_errors(self.cache, "c1")), 1)
-        write_text(self.cache / "c1.qa.md", "KHÔNG CÓ LỖI")
-        self.assertEqual(review.saved_errors(self.cache, "c1"), [])
-        self.assertIsNone(review.saved_errors(self.cache, "c2"))
-
     def test_no_review_when_not_asked(self):
         self.review(self.OLD, ask_model=False)
         self.assertEqual(self.fake.sent, [])

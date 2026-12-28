@@ -62,7 +62,7 @@ def open_folder(folder: Path) -> Job:
 
 def retranslate(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori retranslate", description="Chuyển các chương được chọn cùng mọi báo cáo "
-                                     "của chúng từ cache sang cache-cu/, để lần dịch sau dịch lại. Không xóa gì.")
+                                     "của chúng từ cache sang old-cache/, để lần dịch sau dịch lại. Không xóa gì.")
     parser.add_argument("folder", type=Path, help="books/<tên>")
     parser.add_argument("chapters", nargs="+", metavar="chương", help="số thứ tự trong spine (5 hoặc 5-7), hoặc tên file")
     args = parser.parse_args(argv)
@@ -207,12 +207,12 @@ def format_steps(folder: Path) -> list:
     if not work.is_dir():
         return [("giải nén ra work/", "chưa có", "bước 2 của skill format-epub")]
     newest = max((path.stat().st_mtime for path in work.rglob("*") if path.is_file()), default=0)
-    if not result.exists() or checked.get("sau_sha256") != sha256(result.read_bytes()):
+    if not result.exists() or checked.get("formatted_sha256") != sha256(result.read_bytes()):
         problem = "chưa chạy, hoặc formatted.epub đã đổi từ lần kiểm tra cuối"
     elif newest > result.stat().st_mtime:
         problem = "work/ sửa sau lần kiểm tra cuối"
     else:
-        problem = "; ".join(f"{name}: {found}" for name, found in checked["ket_qua"].items() if not found.startswith("ĐẠT"))
+        problem = "; ".join(f"{name}: {found}" for name, found in checked["results"].items() if not found.startswith("ĐẠT"))
     seen = marks(folder).get("seen", (0, ""))[0] > (result.stat().st_mtime if result.exists() else 0)
     return [
         ("đóng gói và kiểm tra", problem, f"sửa work/ rồi chạy: .venv/bin/python -m nori pack {folder} <trang>. Chỉ còn lệch chữ ở chỗ skill cho phép thì đi tiếp"),

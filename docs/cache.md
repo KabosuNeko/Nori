@@ -17,7 +17,7 @@ Mỗi chương có một nhóm file trong `source_vi_cache/`, tên bắt đầu 
   thành cũ.
 - Chương không có `.meta.json` (cache từ bản Nori trước) dùng tiếp được, ghi là "không rõ cấu hình".
 - `.meta.json` được ghi trước `.html`: bị ngắt giữa chừng thì không bao giờ có bản dịch mang cấu hình sai.
-- Dịch lại một chương thì mọi file cũ của nó sang `cache-cu/lan-N/`. Báo cáo cũ nằm lại sẽ bị hiểu là
+- Dịch lại một chương thì mọi file cũ của nó sang `old-cache/run-N/`. Báo cáo cũ nằm lại sẽ bị hiểu là
   báo cáo của bản mới.
 
 ## Lint và QA
