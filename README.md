@@ -642,7 +642,7 @@ python pdf2epub.py thu_muc/ --each              # mỗi PDF thành 1 EPUB riêng
 Dùng `--help` để xem đủ cờ (`--each`, `--series`, `--sort-date`, `--no-cover`).
 Script này chỉ trích text + đóng gói, không gọi model, không dịch.
 
-Chi tiết cho contributors: [AGENTS.md](AGENTS.md).
+Chi tiết cho contributors: [docs/code-rules.md](docs/code-rules.md). Agent làm sách đọc [AGENTS.md](AGENTS.md).
 
 ## Công cụ phụ: `repair.py` (kiểm tra EPUB)
 
