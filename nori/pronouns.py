@@ -25,7 +25,10 @@ CLOSING = {"“": "”", "„": "“”", '"': '"', "«": "»", "「": "」", "�
 OPENING = re.compile(f"[{''.join(CLOSING)}]")
 
 
-def speech(blocks: list) -> list:
+Spans = list[tuple[int, int]]  # (start, end) of each piece of speech in one block
+
+
+def speech(blocks: list) -> list[Spans]:
     """For each block, the (start, end) of what is inside double quotes, marks included."""
     found, running = [], ""
     for n, text in enumerate(blocks):
@@ -68,7 +71,7 @@ def _runs_on(blocks: list, mark: str) -> bool:
     return False
 
 
-def _outside(blocks: list) -> list:
+def _outside(blocks: list) -> list[str]:
     out = []
     for text, spans in zip(blocks, speech(blocks), strict=True):
         for start, end in reversed(spans):
@@ -77,7 +80,7 @@ def _outside(blocks: list) -> list:
     return out
 
 
-def _blocks(html: str) -> list:
+def _blocks(html: str) -> list[str]:
     flow = Flow()
     flow.feed(html)
     flow.close()

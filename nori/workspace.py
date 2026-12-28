@@ -28,7 +28,7 @@ ADDRESS_FILE = "address.md"  # one table row per checked chapter: |number|speech
 SUPPORT = ("glossary.txt", "cast.txt", "instructions.txt")
 
 
-def marks(folder: Path) -> dict:
+def marks(folder: Path) -> dict[str, tuple[float, str]]:
     """{name: (seconds since 1970, note)}, the latest of each."""
     path = folder / MARKS_FILE
     found = {}
@@ -72,7 +72,7 @@ def retranslate(argv=None) -> int:
         "chapters", nargs="+", metavar="chương", help="số thứ tự trong spine (5 hoặc 5-7), hoặc tên file"
     )
     args = parser.parse_args(argv)
-    spine = open_folder(args.folder).book["spine"]
+    spine = open_folder(args.folder).book.spine
     try:
         docs = [doc for text in args.chapters for doc in pick(spine, text)]
     except ValueError as e:
@@ -88,7 +88,7 @@ def retranslate(argv=None) -> int:
     return 0
 
 
-def pick(spine: list, text: str) -> list:
+def pick(spine: list, text: str) -> list[str]:
     first, _, last = text.partition("-")
     if first.isdigit() and (last or first).isdigit():
         chosen = spine[int(first) - 1 : int(last or first)] if int(first) else []
@@ -115,7 +115,7 @@ def text(argv=None) -> int:
     return 0
 
 
-def address_checked(folder: Path) -> set:
+def address_checked(folder: Path) -> set[int]:
     """Numbers of the chapters that have a row in address.md."""
     path = folder / ADDRESS_FILE
     rows = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -132,10 +132,7 @@ def status(argv=None) -> int:
         source = folder / "source.epub"
         step = f"uv run nori repair {source}" if source.exists() else f"chép sách thành {source}"
         raise ValueError(f"{e}\nBước kế: {step}") from e
-    print(
-        f"{job.book['title'] or folder.name}: nguồn {job.src}, "
-        f"{len(job.book['spine'])} mục, {len(job.configs)} mục có chữ"
-    )
+    print(f"{job.book.title or folder.name}: nguồn {job.src}, {len(job.book.spine)} mục, {len(job.configs)} mục có chữ")
     steps = [original_step(folder)]
     # Many Vietnamese books say "en", so files decide, not the language.
     if any((folder / name).exists() for name in (CACHE, "translated.epub", "context.md", *SUPPORT)):
@@ -159,10 +156,10 @@ def status(argv=None) -> int:
     return 0
 
 
-# Each step is (name, what is missing or '', what to do about it).
+Step = tuple[str, str, str]  # (name, what is missing or '', what to do about it)
 
 
-def original_step(folder: Path) -> tuple:
+def original_step(folder: Path) -> Step:
     recorded = folder / "source.sha256"
     name = "bản gốc nguyên vẹn"
     if not recorded.exists():
@@ -172,7 +169,7 @@ def original_step(folder: Path) -> tuple:
     return name, "", ""
 
 
-def translation_steps(folder: Path, job: Job) -> list:
+def translation_steps(folder: Path, job: Job) -> list[Step]:
     done = marks(folder)
     cached = {
         doc: chapter_file(job.cache_dir, doc, PAGE).stat().st_mtime
@@ -249,7 +246,7 @@ def translation_steps(folder: Path, job: Job) -> list:
     ]
 
 
-def format_steps(folder: Path) -> list:
+def format_steps(folder: Path) -> list[Step]:
     work, result = folder / "work", folder / "formatted.epub"
     checked = read_json(folder / "check.json") or {}
     if not work.is_dir():

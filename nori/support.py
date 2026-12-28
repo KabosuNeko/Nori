@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nori.markup import CJK_RE
+from nori.chunks import CJK_RE
 
 GLOSSARY_POLICIES = {
     "hard_locked": "=> {} (hard_locked: use exactly)",
@@ -19,7 +19,7 @@ _RANGE_RE = re.compile(r"^@(pov\s+)?ch(\d+)(?:-(\d+)|(\+))?[:\s]\s*(.+)$", re.IG
 
 @dataclass(frozen=True)
 class Term:
-    names: tuple  # as written in the source, main one first
+    names: tuple[str, ...]  # as written in the source, main one first
     target: str
     policy: str = "hard_locked"
 
@@ -27,14 +27,14 @@ class Term:
         return any(term_in_text(name, text) for name in self.names)
 
     @property
-    def variants(self) -> list:
+    def variants(self) -> list[str]:
         return [v.strip() for v in self.target.split("|") if v.strip()]
 
 
 @dataclass
 class Cast:
-    always: list = field(default_factory=list)
-    ranges: list = field(default_factory=list)  # (first chapter, last chapter, rule)
+    always: list[str] = field(default_factory=list)
+    ranges: list[tuple[int, int, str]] = field(default_factory=list)  # (first chapter, last chapter, rule)
 
     @property
     def static(self) -> str:
@@ -49,14 +49,14 @@ class Cast:
 
 @dataclass
 class Support:
-    glossary: list = field(default_factory=list)
+    glossary: list[Term] = field(default_factory=list)
     cast: Cast = field(default_factory=Cast)
     instructions: str = ""
     glossary_text: str = ""
-    files: list = field(default_factory=list)
+    files: list[Path] = field(default_factory=list)
 
 
-def clean_lines(text: str) -> list:
+def clean_lines(text: str) -> list[tuple[int, str]]:
     """(line number, line) without blank lines and '#' comments."""
     return [
         (n, line.rstrip())
@@ -65,7 +65,7 @@ def clean_lines(text: str) -> list:
     ]
 
 
-def parse_glossary(text: str) -> list:
+def parse_glossary(text: str) -> list[Term]:
     """Lines 'term[|alias...]<TAB>target[<TAB>policy]'; ValueError names every line that is not one."""
     terms, problems = [], []
     for number, line in clean_lines(text):

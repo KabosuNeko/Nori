@@ -20,7 +20,7 @@ class TestEpubRoundTrip(unittest.TestCase):
             samp = Path(tmp, "s.epub")
             make_sample(samp, "en")
             book = epub.read_epub(samp)
-            self.assertEqual(len(book["spine"]), 2)
+            self.assertEqual(len(book.spine), 2)
             out = Path(tmp, "out.epub")
             epub.write_epub(book, out, {})
             with zipfile.ZipFile(out) as z:
@@ -32,8 +32,8 @@ class TestEpubRoundTrip(unittest.TestCase):
             samp = Path(tmp, "zh.epub")
             make_sample(samp, "zh")
             book = epub.read_epub(samp)
-            self.assertEqual(len(book["spine"]), 2)
-            chap1 = book["entries"]["OEBPS/chap1.xhtml"].decode("utf-8")
+            self.assertEqual(len(book.spine), 2)
+            chap1 = book.entries["OEBPS/chap1.xhtml"].decode("utf-8")
             self.assertIn("第一章", chap1)
             self.assertIn("清晨", chap1)
 
@@ -65,7 +65,7 @@ class TestEpubRoundTrip(unittest.TestCase):
                 z.writestr("OEBPS/content.opf", opf)
                 z.writestr("OEBPS/chapter 1.xhtml", "<html><body><p>Hi</p></body></html>")
             book = epub.read_epub(path)
-            self.assertEqual(book["spine"], ["OEBPS/chapter 1.xhtml"])
+            self.assertEqual(book.spine, ["OEBPS/chapter 1.xhtml"])
             self.assertEqual(epub.structure_problems(path), [])
 
 
@@ -108,12 +108,12 @@ class TestWrites(unittest.TestCase):
             make_sample(samp, "en")
             self.assertEqual(epub.structure_problems(samp), [])
             bad = epub.read_epub(samp)
-            del bad["entries"]["OEBPS/chap1.xhtml"]
+            del bad.entries["OEBPS/chap1.xhtml"]
             out = Path(tmp, "bad.epub")
             with self.assertRaises(ValueError):
                 epub.write_epub(bad, out, {})
             self.assertFalse(out.exists())
-            self.assertFalse(any(Path(tmp).glob(".tmp-epub-*")))
+            self.assertFalse(any(Path(tmp).glob(".tmp-*")))
 
     def test_not_an_epub_says_what_is_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,9 +132,9 @@ class TestWrites(unittest.TestCase):
 
     def test_utf8_pages_keep_their_bytes(self):
         data = "<p>\u00e9</p>".encode()
-        book = {"entries": {"a.xhtml": data}, "spine": ["a.xhtml"]}
+        book = epub.Book({"a.xhtml": data}, ["a.xhtml"])
         epub.normalize_encoding(book)
-        self.assertIs(book["entries"]["a.xhtml"], data)
+        self.assertIs(book.entries["a.xhtml"], data)
 
     def test_a_file_that_is_not_a_zip_is_a_value_error(self):
         with tempfile.TemporaryDirectory() as tmp:

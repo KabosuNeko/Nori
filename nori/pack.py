@@ -15,9 +15,9 @@ from bs4 import BeautifulSoup
 
 from nori import compare
 from nori.__main__ import call
+from nori.chunks import is_scene_break
 from nori.epub import HTML_ENDINGS, read_epub
 from nori.files import is_recorded, refuse_overwrite, sha256, write_json
-from nori.markup import is_scene_break
 from nori.punctuation import fix_page
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,15 +78,13 @@ def normalized_source(before: Path, out: Path) -> None:
             z.writestr(name, data)
 
 
-def layout_problems(path: Path) -> list:
+def layout_problems(path: Path) -> list[str]:
     """Layout rules a script can count; the rest needs eyes."""
     book = read_epub(path)
-    pages = {
-        n: BeautifulSoup(book["entries"][n], "html.parser") for n in book["entries"] if n.lower().endswith(HTML_ENDINGS)
-    }
+    pages = {n: BeautifulSoup(book.entries[n], "html.parser") for n in book.entries if n.lower().endswith(HTML_ENDINGS)}
     toc = " ".join(" ".join(nav.get_text().split()) for soup in pages.values() for nav in soup.find_all("nav"))
     problems = []
-    for name in book["spine"]:
+    for name in book.spine:
         soup = pages.get(name)
         if soup is None or soup.find("nav"):
             continue

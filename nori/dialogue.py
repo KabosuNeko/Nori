@@ -13,7 +13,7 @@ from pathlib import Path
 
 from nori.cache import read_chapter
 from nori.markup import parse_page
-from nori.pronouns import CLOSING, PRONOUNS, speech
+from nori.pronouns import CLOSING, PRONOUNS, Spans, speech
 from nori.workspace import open_folder, pick
 
 NEAR = 8  # words of narration kept beside speech
@@ -28,7 +28,7 @@ SLIPS = re.compile(
 COMMON = re.compile(r"\b(?:mình|anh(?! (?:ta|ấy)\b))\b", re.IGNORECASE)
 
 
-def texts(html: str) -> list:
+def texts(html: str) -> list[str]:
     soup, blocks = parse_page(html)
     for tag in soup.find_all("br"):
         tag.replace_with(" ")
@@ -61,7 +61,9 @@ def shorten(text: str, spans: list) -> str:
     return " ".join(" ".join([*parts, head(text[position:])]).split())
 
 
-def list_chapter(source: list, translation: list, narration: bool = False) -> tuple:
+def list_chapter(
+    source: list, translation: list, narration: bool = False
+) -> tuple[dict[int, str], dict[int, str], list[Spans]]:
     """({block: lines about it}, {block: narration to look at}, blocks holding all speech)."""
     paired = len(source) == len(translation)
     spans, source_spans = speech(translation), speech(source)
@@ -97,7 +99,7 @@ def list_chapter(source: list, translation: list, narration: bool = False) -> tu
     return items, slips, spans
 
 
-def split(translation: list, spans: list, *shown: dict) -> list:
+def split(translation: list, spans: list, *shown: dict) -> list[tuple[int, int]]:
     """Block ranges (first, after last) that print at most PART characters, never cutting one speech."""
     ranges, first, size = [], 0, 0
     start = 0  # of the speech, or the single block, being measured
@@ -126,7 +128,7 @@ def outside(text: str, spans: list) -> str:
     return "".join(text[start:end] for start, end in zip(starts, ends, strict=True))
 
 
-def show_chapter(number: int, source: list, translation: list, narration: bool) -> list:
+def show_chapter(number: int, source: list, translation: list, narration: bool) -> list[str]:
     """The parts to print."""
     items, slips, spans = list_chapter(source, translation, narration)
     ranges = split(translation, spans, items, slips)
@@ -162,13 +164,13 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     job = open_folder(args.folder)
     try:
-        docs = [doc for text in args.chapters for doc in pick(job.book["spine"], text)] or list(job.configs)
+        docs = [doc for text in args.chapters for doc in pick(job.book.spine, text)] or list(job.configs)
     except ValueError as e:
         parser.error(str(e))
     numbers = [job.number(doc) for doc in dict.fromkeys(docs) if doc in job.configs]  # the rest are picture pages
     code = printed = 0
     for at, number in enumerate(numbers):
-        doc = job.book["spine"][number - 1]
+        doc = job.book.spine[number - 1]
         html = read_chapter(job.cache_dir, doc)
         parts = (
             [f"Chương {number}: chưa dịch"]

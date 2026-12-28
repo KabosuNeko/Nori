@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 
 from bs4 import BeautifulSoup
 
+from nori.epub import Book
+
 NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
 DC = "{http://purl.org/dc/elements/1.1/}"
 # A Japanese book is set in vertical columns and turns pages from the right. !important, because
@@ -67,10 +69,10 @@ _CHAPTER_RE = re.compile(
 )
 
 
-def localize_book(book: dict, translated: dict) -> None:
+def localize_book(book: Book, translated: dict) -> None:
     """Edit the package in memory. `translated` holds the finished spine pages as {name: html}."""
     labels = _toc_labels(book, translated)
-    package = ET.fromstring(book["entries"][book["opf_name"]])
+    package = ET.fromstring(book.entries[book.opf_name])
     for element in package.iter(DC + "language"):
         element.text = "vi"
     for element in package.iter(DC + "title"):
@@ -80,33 +82,33 @@ def localize_book(book: dict, translated: dict) -> None:
         if (spine.get("page-progression-direction") or "").lower() == "rtl":
             spine.set("page-progression-direction", "ltr")
             from_right = True
-    book["entries"][book["opf_name"]] = _xml(package)
+    book.entries[book.opf_name] = _xml(package)
     if from_right or any(
         _VERTICAL_RE.search(data)
-        for name, data in book["entries"].items()
+        for name, data in book.entries.items()
         if name.lower().endswith((".css", ".xhtml", ".html", ".htm"))
     ):
         _make_horizontal(book)
 
-    for name, data in book["entries"].items():
+    for name, data in book.entries.items():
         lower = name.lower()
         if lower.endswith(".ncx"):
-            book["entries"][name] = _localize_ncx(name, data, labels)
+            book.entries[name] = _localize_ncx(name, data, labels)
         # A contents page in the spine was translated with the story.
         elif lower.endswith((".xhtml", ".html", ".htm")) and name not in translated:
-            book["entries"][name] = _localize_nav(data, labels)
+            book.entries[name] = _localize_nav(data, labels)
 
 
 def _xml(root) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def _make_horizontal(book: dict) -> None:
+def _make_horizontal(book: Book) -> None:
     """shortcut: a vertical book without any stylesheet keeps its inline styles; add a <style> to each page
     if one turns up."""
-    for name, data in book["entries"].items():
+    for name, data in book.entries.items():
         if name.lower().endswith(".css") and VERTICAL_CSS_MARKER.encode() not in data:
-            book["entries"][name] = data.rstrip() + b"\n" + VERTICAL_CSS.encode()
+            book.entries[name] = data.rstrip() + b"\n" + VERTICAL_CSS.encode()
 
 
 def localize_title(title: str) -> str:
@@ -149,13 +151,13 @@ def localize_label(label: str, labels: dict) -> str:
     return f"Chương {number}" + (f": {title}" if title else "")
 
 
-def _toc_labels(book: dict, translated: dict) -> dict:
+def _toc_labels(book: Book, translated: dict) -> dict[str, str]:
     """{original: translation} from a contents page in the spine; its lists line up by position."""
-    for name in book["spine"]:
+    for name in book.spine:
         if "toc" in posixpath.basename(name).lower() and name in translated:
             before, after = (
                 [li.get_text(" ", strip=True) for li in BeautifulSoup(page, "html.parser").find_all("li")]
-                for page in (book["entries"][name], translated[name])
+                for page in (book.entries[name], translated[name])
             )
             if before and len(before) == len(after):
                 return dict(zip(before, after, strict=True))

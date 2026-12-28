@@ -94,7 +94,7 @@ class TestNotes(BookCase):
         fake = FakeModel(reply=reply)
         job = self.job(*map(page, bodies), **options)
         with chunk_words(words), fake.active():
-            self.out = [translate_chapter(job, doc) or "" for doc in job.book["spine"]]
+            self.out = [translate_chapter(job, doc) or "" for doc in job.book.spine]
         return fake
 
     def test_glossary_follows_the_chunk_and_the_system_prompt_is_stable(self):

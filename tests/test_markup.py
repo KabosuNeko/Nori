@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 from helpers import BookCase, FakeModel, page
 
 from nori import markup
+from nori.epub import Book
 from nori.translate import translate_source
 
 
@@ -13,9 +14,9 @@ class TestInlineStyles(unittest.TestCase):
     """Italics written as <span style> must reach the model as a token."""
 
     def run_on(self, body):
-        book = {"entries": {"a.html": f"<html><body>{body}</body></html>".encode()}, "spine": ["a.html"]}
+        book = Book({"a.html": f"<html><body>{body}</body></html>".encode()}, ["a.html"])
         changed = markup.normalize_inline_styles(book)
-        return changed, book["entries"]["a.html"].decode()
+        return changed, book.entries["a.html"].decode()
 
     def test_italic_and_bold_spans_become_tags(self):
         changed, out = self.run_on(
@@ -86,97 +87,6 @@ class TestInlineProtect(unittest.TestCase):
     def test_unbalanced_falls_back(self):
         _, ok = markup.restore_sentinels("[[i]]only open")
         self.assertFalse(ok)
-
-
-class TestChunking(unittest.TestCase):
-    def test_chunks_respect_max_size(self):
-        raw = ["x" * 400, "y" * 500, "z" * 400]
-        soup = BeautifulSoup("<p>" + "</p><p>".join(raw) + "</p>", "html.parser")
-        blocks = list(markup.iter_blocks(soup))
-        chunks = markup.build_chunks(blocks, 800)
-        self.assertEqual(len(chunks), 3)
-        for c in chunks:
-            self.assertLessEqual(sum(len(b.get_text(" ", strip=False)) for b in c), 800)
-
-    def test_chunks_respect_max_words(self):
-        soup = BeautifulSoup("<p>" + "word " * 1000 + "</p><p>" + "word " * 1000 + "</p>", "html.parser")
-        blocks = list(markup.iter_blocks(soup))
-        chunks = markup.build_chunks(blocks, 10**6, 1500)
-        self.assertEqual(len(chunks), 2)
-
-    def testcount_words_cjk(self):
-        self.assertEqual(markup.count_words("hello world"), 2)
-        self.assertEqual(markup.count_words("第一章"), 3)  # 3 CJK chars, no space
-        self.assertEqual(markup.count_words("第一章 朝"), 4)  # 4 CJK chars
-
-    def test_unbroken_token_respects_max_chars(self):
-        soup = BeautifulSoup("<p>" + "漢" * 2000 + "</p>", "html.parser")
-        chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 1000, 0, soup)
-        self.assertGreater(len(chunks), 1)
-        self.assertTrue(all(len(c[0].get_text()) <= 1000 for c in chunks))
-        self.assertEqual("".join(c[0].get_text() for c in chunks), "漢" * 2000)
-
-    def test_full_chunk_flushes_before_empty_inline_text(self):
-        soup = BeautifulSoup("<p>a b c d e<i></i>f</p>", "html.parser")
-        chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 10**6, 5, soup)
-        words = [markup.count_words(" ".join(b.get_text(" ", strip=False) for b in c)) for c in chunks]
-        self.assertTrue(all(w <= 5 for w in words), words)
-        self.assertEqual(sum(words), 6)
-
-    def test_single_block_over_limit_is_split(self):
-        """One oversized paragraph must be split into <=max_words parts, never
-        sent whole (a 7000-word <p> used to become a single 7000-word chunk)."""
-        soup = BeautifulSoup("<p>" + "word " * 7000 + "</p>", "html.parser")
-        blocks = list(markup.iter_blocks(soup))
-        chunks = markup.build_chunks(blocks, 10**6, 2500, soup)
-        words = [sum(markup.count_words(b.get_text(" ", strip=False)) for b in c) for c in chunks]
-        self.assertEqual(len(chunks), 3)
-        self.assertTrue(all(w <= 2500 for w in words), words)
-        # parts are spliced into the soup so translated content survives
-        self.assertEqual(len(soup.find_all("p")), 3)
-
-    def test_oversized_block_after_a_short_one_is_split(self):
-        """An open chunk must not let the next oversized paragraph through whole."""
-        long_text = " ".join(f"Line {i} ends here." for i in range(100))
-        html = f'<body><p id="a">First words.</p><p id="b">{long_text}</p><p id="c">Last words.</p></body>'
-
-        def norm(text):
-            return " ".join(text.split())
-
-        for size, words in ((300, 0), (10**6, 50)):
-            with self.subTest(chunk_size=size, chunk_words=words):
-                soup = BeautifulSoup(html, "html.parser")
-                texts = [
-                    " ".join(b.get_text(" ", strip=False) for b in c)
-                    for c in markup.build_chunks(list(markup.iter_blocks(soup)), size, words, soup)
-                ]
-                self.assertLessEqual(max(map(len, texts)), size)
-                if words:
-                    self.assertLessEqual(max(map(markup.count_words, texts)), words)
-                self.assertEqual(norm(" ".join(texts)), f"First words. {long_text} Last words.")
-
-    def test_oversized_inline_wrapper_is_split(self):
-        """A 3000-word <i> letter must not become one oversized request, and
-        the parts keep the italic formatting."""
-        soup = BeautifulSoup("<p><i>" + "word " * 3000 + "</i></p>", "html.parser")
-        blocks = list(markup.iter_blocks(soup))
-        chunks = markup.build_chunks(blocks, 10**6, 2500, soup)
-        words = [sum(markup.count_words(b.get_text(" ", strip=False)) for b in c) for c in chunks]
-        self.assertEqual(len(chunks), 2)
-        self.assertTrue(all(w <= 2500 for w in words), words)
-        self.assertTrue(all(b.find("i") is not None for c in chunks for b in c))
-
-    def test_split_never_tears_sentences(self):
-        """Splitting cuts at sentence boundaries: no sentence may be split
-        across two requests (that would lose the model's context)."""
-        sent = ("a " * 49 + "Stop. ") * 60  # 60 sentences x 50 words = 3000
-        soup = BeautifulSoup("<p>" + sent + "</p>", "html.parser")
-        chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 16000, 2500, soup)
-        texts = [" ".join(b.get_text(" ", strip=False) for b in c).rstrip() for c in chunks]
-        self.assertEqual(len(chunks), 2)
-        for t in texts:
-            self.assertTrue(t.endswith("Stop."), t[-30:])
-            self.assertEqual(t.count("Stop.") * 50, len(t.split()))
 
 
 class TestDivFallbackBlocks(unittest.TestCase):
@@ -375,15 +285,6 @@ class TestStripFurigana(unittest.TestCase):
         self.assertNotIn("かんじ", str(soup))
         self.assertNotIn("ふみ", str(soup))
         self.assertIn("漢字と文字", soup.get_text())
-
-
-class TestSceneBreaks(unittest.TestCase):
-    def test_a_chunk_ends_at_a_scene_break(self):
-        for divider, first in (("<hr/>", 1), ("<p>* * *</p>", 2)):
-            soup = BeautifulSoup(f"<p>{'word ' * 20}</p>{divider}<p>{'other ' * 20}</p>", "html.parser")
-            chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 10**6, 0, soup)
-            self.assertEqual([len(chunk) for chunk in chunks], [first, 1])
-            self.assertIn("other", chunks[1][0].get_text())
 
 
 class TestMarkupSurvives(BookCase):

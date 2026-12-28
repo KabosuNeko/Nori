@@ -86,7 +86,7 @@ class TestBook(BookCase):
     def test_language_titles_and_contents(self):
         book = self.book({"OEBPS/toc.ncx": self.NCX.encode()})
         localize.localize_book(book, {})
-        opf, ncx, nav = (book["entries"]["OEBPS/" + n].decode() for n in ("content.opf", "toc.ncx", "nav.xhtml"))
+        opf, ncx, nav = (book.entries["OEBPS/" + n].decode() for n in ("content.opf", "toc.ncx", "nav.xhtml"))
         self.assertIn(">vi<", opf)
         for text in (opf, ncx):
             self.assertIn("EXP Is Golden: Tập 1", text)
@@ -98,9 +98,9 @@ class TestBook(BookCase):
         before = "<ol><li><a href='a'>Chapter 1: Leah</a></li><li><a href='b'>Tea</a></li></ol>"
         after = "<ol><li><a href='a'>Chương 1: Rhea</a></li><li><a href='b'>Trà</a></li></ol>"
         book = self.book({"OEBPS/toc.ncx": self.NCX.encode(), "OEBPS/toc.xhtml": page(before).encode()})
-        book["spine"].append("OEBPS/toc.xhtml")
+        book.spine.append("OEBPS/toc.xhtml")
         localize.localize_book(book, {"OEBPS/toc.xhtml": page(after)})
-        ncx = book["entries"]["OEBPS/toc.ncx"].decode()
+        ncx = book.entries["OEBPS/toc.ncx"].decode()
         self.assertIn(">Chương 1: Rhea<", ncx)
         self.assertIn(">Chương 1.5: Tea<", ncx)  # its own chapter, not chapter 1
 
@@ -108,7 +108,7 @@ class TestBook(BookCase):
         book = self.book({"OEBPS/toc.ncx": b"<ncx><broken>"})
         with mock.patch("sys.stderr") as err:
             localize.localize_book(book, {})
-        self.assertEqual(book["entries"]["OEBPS/toc.ncx"], b"<ncx><broken>")
+        self.assertEqual(book.entries["OEBPS/toc.ncx"], b"<ncx><broken>")
         self.assertTrue(err.write.called)
 
     def test_vertical_book_becomes_horizontal_once(self):
@@ -126,9 +126,9 @@ class TestBook(BookCase):
             book = self.book(extra, opf)
             for _ in range(2):
                 localize.localize_book(book, {})
-            css = book["entries"]["OEBPS/style.css"].decode()
+            css = book.entries["OEBPS/style.css"].decode()
             self.assertEqual(css.count(localize.VERTICAL_CSS_MARKER), int(changed))
-            self.assertNotIn('"rtl"', book["entries"]["OEBPS/content.opf"].decode())
+            self.assertNotIn('"rtl"', book.entries["OEBPS/content.opf"].decode())
 
 
 if __name__ == "__main__":

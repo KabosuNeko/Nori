@@ -167,7 +167,7 @@ def fix_block(block, counts) -> bool:
     return paired
 
 
-def fix_page(markup: str) -> tuple:
+def fix_page(markup: str) -> tuple[str, collections.Counter[str], list[str]]:
     """(new markup, counts, blocks whose quotes do not pair)."""
     counts, unpaired = collections.Counter(), []
     soup = BeautifulSoup(markup, "html.parser")

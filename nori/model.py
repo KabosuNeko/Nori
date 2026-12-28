@@ -6,6 +6,7 @@ A run never switches provider by itself: another host changes the wording mid-bo
 from __future__ import annotations
 
 import datetime
+import functools
 import http.client
 import json
 import os
@@ -15,6 +16,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -110,7 +112,7 @@ def load_env() -> None:
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def env_keys(name: str) -> list:
+def env_keys(name: str) -> list[str]:
     """Values of NAME, NAME_1, NAME_2, ... in that order; one variable may hold several, comma separated."""
     numbered = []
     for variable, value in os.environ.items():
@@ -120,14 +122,18 @@ def env_keys(name: str) -> list:
     return [key.strip() for _, value in sorted(numbered) for key in value.split(",") if key.strip()]
 
 
-load_env()
-KEYS = {name: env_keys(provider.key_name) for name, provider in PROVIDERS.items()}
+@functools.cache
+def api_keys(provider: str) -> list[str]:
+    load_env()
+    return env_keys(PROVIDERS[provider].key_name)
+
+
 _next_key = dict.fromkeys(PROVIDERS, 0)
 _KEY_LOCK = threading.Lock()
 
 
 def next_key(provider: str) -> str:
-    keys = KEYS[provider]
+    keys = api_keys(provider)
     if not keys:
         about = PROVIDERS[provider]
         raise BackendUnusable(f"chưa có {about.key_name} trong .env, lấy ở {about.key_page}")
@@ -183,7 +189,7 @@ def is_deepseek_peak(when: float | None = None) -> bool:
 
 def request_body(
     backend: Backend, system: str, user: str, temperature: float, max_tokens: int, json_mode: bool
-) -> dict:
+) -> dict[str, Any]:
     body = {
         "model": backend.model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -207,7 +213,7 @@ def request_body(
     return body
 
 
-def _headers(key: str) -> dict:
+def _headers(key: str) -> dict[str, str]:
     return {"Content-Type": "application/json", "Authorization": "Bearer " + key, "User-Agent": "Nori"}
 
 
@@ -223,12 +229,10 @@ def _not_served(backend: Backend, problem: str) -> str:
     """What to change after a 404: every other request would get the same answer."""
     if backend.provider != "openrouter" or not backend.pin_host:
         return f"{problem}. Không có máy chủ nào nhận model {backend.model}"
-    lines = Path(__file__).read_text(encoding="utf-8").splitlines()
-    line = next(n for n, text in enumerate(lines, 1) if text.startswith("OPENROUTER_HOST ="))
     return (
         f"máy chủ {OPENROUTER_HOST} không phục vụ model {backend.model} ({problem}). "
         f"Xem máy chủ đang có: https://openrouter.ai/api/v1/models/{backend.model}/endpoints. "
-        f"Chọn một máy chủ rồi đổi OPENROUTER_HOST ở nori/model.py:{line}"
+        "Chọn một máy chủ rồi đổi OPENROUTER_HOST ở nori/model.py"
     )
 
 
@@ -252,7 +256,7 @@ def ask(
     """One answer. Rate limits wait and move to the next key; anything else is raised."""
     about = PROVIDERS[backend.provider]
     data = json.dumps(request_body(backend, system, user, temperature, max_tokens, json_mode)).encode()
-    keys = max(1, len(KEYS[backend.provider]))
+    keys = max(1, len(api_keys(backend.provider)))
     problem = ""
     for _ in range(3):
         finished_keys = 0

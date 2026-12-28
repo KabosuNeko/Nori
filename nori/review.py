@@ -9,11 +9,10 @@ from pathlib import Path
 from nori import model
 from nori.cache import BEFORE_RETRY, PAGE, REVIEW, STATE, chapter_file
 from nori.check import SENTENCE_END_RE, foreign_scripts, high, lint_chapter, save_lint, technical
+from nori.chunks import SCENE_BREAK_RE, count_words
 from nori.files import write_json, write_text
 from nori.markup import (
-    SCENE_BREAK_RE,
     SOURCE_MARKER_RE,
-    count_words,
     parse_page,
     placeholder_ids,
     protect_inline,
@@ -66,7 +65,7 @@ _TERM_TYPES = {"UNTRANSLATED", "GLOSSARY", "LEAK", "PRONOUN"}
 _TERMS_LOCK = threading.Lock()
 
 
-def review_chapter(job: Job, doc: str, html: str, ask_model: bool = True) -> tuple:
+def review_chapter(job: Job, doc: str, html: str, ask_model: bool = True) -> tuple[str, list[str]]:
     """(page, notes for the log). Raises BackendError when the model cannot be reached.
 
     The report never changes the translation: about half of its findings are wrong,
@@ -105,10 +104,7 @@ def review_chapter(job: Job, doc: str, html: str, ask_model: bool = True) -> tup
     return html, notes
 
 
-# The one automatic retry
-
-
-def retry_damage(job: Job, doc: str, html: str, broken: list) -> tuple:
+def retry_damage(job: Job, doc: str, html: str, broken: list) -> tuple[str | None, str]:
     """(better page or None, what happened)."""
     problems = "\n".join(f"- [{f.type}] {f.src} => {f.dst} ({f.detail})" for f in broken)
     soup, blocks = parse_page(html, job.src)
@@ -186,10 +182,7 @@ def refuse_answer(source: str, answer: str, before: str) -> str:
     return ""
 
 
-# The model's review
-
-
-def ask_review(job: Job, doc: str, html: str) -> tuple:
+def ask_review(job: Job, doc: str, html: str) -> tuple[list[dict], str]:
     """(findings, what was not reviewed or ''). A finding has `quote_found`: False means the model made the quote up."""
     pages = [parse_page(job.source(doc)), parse_page(html)]
     texts = [soup.get_text("\n") for soup, _ in pages]
@@ -220,7 +213,7 @@ def ask_review(job: Job, doc: str, html: str) -> tuple:
     return [{**error, "quote_found": quote_found(error, *texts)} for error in found], unreviewed
 
 
-def review_parts(texts: list, source_blocks: list, blocks: list) -> tuple:
+def review_parts(texts: list, source_blocks: list, blocks: list) -> tuple[list[tuple[str, str]], str]:
     """([(source, translation)], what is left out or ''): a long chapter is cut between blocks, both sides alike.
 
     A block is never cut, so one longer than REVIEW_CHARS makes a part of its own.
@@ -243,7 +236,7 @@ def review_parts(texts: list, source_blocks: list, blocks: list) -> tuple:
     return [("\n".join(source), "\n".join(translation)) for source, translation in parts], ""
 
 
-def read_errors(answer: str) -> list | None:
+def read_errors(answer: str) -> list[dict] | None:
     """{"errors": [...]} or a bare list; None for anything else."""
     try:
         errors = json.loads(strip_fence(answer))
@@ -254,11 +247,11 @@ def read_errors(answer: str) -> list | None:
     return [e for e in errors if isinstance(e, dict)] if isinstance(errors, list) else None
 
 
-def high_errors(errors: list) -> list:
+def high_errors(errors: list) -> list[dict]:
     return [e for e in errors if str(e.get("severity")).upper() == "HIGH"]
 
 
-def saved_errors(cache_dir: Path, doc: str) -> list | None:
+def saved_errors(cache_dir: Path, doc: str) -> list[dict] | None:
     """The saved review of a chapter; None when it was never reviewed."""
     path = chapter_file(cache_dir, doc, REVIEW)
     return read_errors(path.read_text(encoding="utf-8")) or [] if path.exists() else None
