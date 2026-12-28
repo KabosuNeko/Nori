@@ -3,7 +3,9 @@
 Dịch EPUB tiểu thuyết (EN/JA/ZH → VI) bằng LLM. Code chính: `translate_epub.py`
 (1 file, dep duy nhất `beautifulsoup4`, mọi HTTP bằng `urllib`).
 `pdf2epub.py` là tool phụ (PDF → EPUB, dep riêng `pymupdf` + `ebooklib`, không
-nằm trong `requirements.txt`). Không hardcode series.
+nằm trong `requirements.txt`). `repair.py` là tool phụ (báo cáo và sửa đóng gói
+EPUB), dùng lại hàm của `translate_epub.py`, không sửa chữ và ảnh. Không
+hardcode series.
 
 ## Ladder — dừng ở nấc đầu tiên đứng được
 

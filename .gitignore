@@ -17,6 +17,15 @@ _cache/
 # Dịch phẩm đã hoàn thành (không commit — lớn + bản quyền)
 Translated/
 
+# Sách và ảnh dùng để thử (bản quyền)
+books/
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+
 # Editor / OS
 .vscode/
 .idea/

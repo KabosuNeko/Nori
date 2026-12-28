@@ -643,3 +643,15 @@ Dùng `--help` để xem đủ cờ (`--each`, `--series`, `--sort-date`, `--no-
 Script này chỉ trích text + đóng gói, không gọi model, không dịch.
 
 Chi tiết cho contributors: [AGENTS.md](AGENTS.md).
+
+## Công cụ phụ: `repair.py` (báo cáo và sửa EPUB)
+
+Không gọi LLM hay mạng, không sửa chữ và ảnh. Chưa xử lý CSS và font.
+
+```bash
+python repair.py sach.epub                          # chỉ báo cáo, không ghi file
+python repair.py sach.epub --apply --out moi.epub   # sửa lỗi đóng gói
+```
+
+`--apply` từ chối ghi đè. Chữ, cấu trúc trang hoặc ảnh lệch so với bản gốc thì
+báo lỗi và không ghi file. Công cụ không tự chạy EPUBCheck.
