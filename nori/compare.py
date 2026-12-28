@@ -1,4 +1,5 @@
 """Compare the text, spacing and images of two EPUBs."""
+
 from __future__ import annotations
 
 import argparse
@@ -129,7 +130,10 @@ class Prose:
                 prose = re.sub(r"\.{2,}[.…]*|…[.…]*", "…", re.sub("[“”]", '"', re.sub("[‘’]", "'", prose)))
             for space, word in re.findall(r"(\s*)(\S+)", BREAK + prose):
                 chars.append(word)
-                gaps.append((BREAK if BREAK in space else "\xa0" if "\xa0" in space else " " if space else "-") + "-" * (len(word) - 1))
+                gaps.append(
+                    (BREAK if BREAK in space else "\xa0" if "\xa0" in space else " " if space else "-")
+                    + "-" * (len(word) - 1)
+                )
                 length += len(word)
             for src in flow.images:
                 target = resolve_href(posixpath.dirname(name), src)
@@ -145,8 +149,10 @@ class Prose:
     def excerpt(self, start: int, end: int, limit: int = 160) -> str:
         start, end = max(0, start), min(end, len(self.chars))
         cut = min(end, start + limit)
-        text = "".join(("" if g == "-" else "[nbsp]" if g == "\xa0" else " ") + c
-                       for c, g in zip(self.chars[start:cut], self.gaps[start:cut])).strip()
+        text = "".join(
+            ("" if g == "-" else "[nbsp]" if g == "\xa0" else " ") + c
+            for c, g in zip(self.chars[start:cut], self.gaps[start:cut])
+        ).strip()
         return text + ("..." if cut < end else "")
 
 
@@ -179,21 +185,26 @@ def compare_epubs(before: str, after: str, ignore_punctuation: bool = False) -> 
             same = len(os.path.commonprefix([a.chars[i:i2][::-1], b.chars[j:j2][::-1]]))
             i2, j2 = i2 - same, j2 - same
             label = "chữ thêm vào" if i == i2 else "chữ bị mất" if j == j2 else "chữ bị đổi"
-            found[label].append(f"{a.page(i)} -> {b.page(j)}\n        trước: {a.excerpt(i - 20, i2 + 20)}"
-                                f"\n        sau:   {b.excerpt(j - 20, j2 + 20)}")
+            found[label].append(
+                f"{a.page(i)} -> {b.page(j)}\n        trước: {a.excerpt(i - 20, i2 + 20)}"
+                f"\n        sau:   {b.excerpt(j - 20, j2 + 20)}"
+            )
             continue
         for k, (old, new) in enumerate(zip(a.gaps[i:i2], b.gaps[j:j2])):
-            if ignore_punctuation and not ((old == "-") != (new == "-") and k and b.chars[j + k].isalnum()
-                                           and b.chars[j + k - 1].isalnum()):
+            if ignore_punctuation and not (
+                (old == "-") != (new == "-") and k and b.chars[j + k].isalnum() and b.chars[j + k - 1].isalnum()
+            ):
                 continue
             if old != new and new != BREAK and (old != BREAK or new == "-"):
                 found["khoảng trắng giữa chữ bị đổi"].append(
                     f"{a.page(i + k)} -> {b.page(j + k)}\n        trước: {a.excerpt(i + k - 20, i + k + 20)}"
-                    f"\n        sau:   {b.excerpt(j + k - 20, j + k + 20)}")
+                    f"\n        sau:   {b.excerpt(j + k - 20, j + k + 20)}"
+                )
     for label, digests, names in (
-            ("ảnh bị mất hoặc bị đổi", a.hashes.keys() - b.hashes.keys(), a.hashes),
-            ("ảnh mới, không có trong bản trước", b.hashes.keys() - a.hashes.keys(), b.hashes),
-            ("ảnh còn trong file nhưng không còn hiện trên trang", (a.shown - b.shown) & b.hashes.keys(), a.hashes)):
+        ("ảnh bị mất hoặc bị đổi", a.hashes.keys() - b.hashes.keys(), a.hashes),
+        ("ảnh mới, không có trong bản trước", b.hashes.keys() - a.hashes.keys(), b.hashes),
+        ("ảnh còn trong file nhưng không còn hiện trên trang", (a.shown - b.shown) & b.hashes.keys(), a.hashes),
+    ):
         if digests:
             found[label] = sorted(names[d] for d in digests)
     return found
@@ -213,8 +224,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori compare", description="So chữ và ảnh của hai bản; mã lỗi 1 nếu lệch.")
     parser.add_argument("before", metavar="before.epub")
     parser.add_argument("after", metavar="after.epub")
-    parser.add_argument("--ignore-punctuation", action="store_true",
-                        help="bỏ qua kiểu ngoặc, dấu lửng và khoảng trắng quanh dấu câu")
+    parser.add_argument(
+        "--ignore-punctuation", action="store_true", help="bỏ qua kiểu ngoặc, dấu lửng và khoảng trắng quanh dấu câu"
+    )
     args = parser.parse_args(argv)
     found = compare_epubs(args.before, args.after, args.ignore_punctuation)
     print_comparison(found)

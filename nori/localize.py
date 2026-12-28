@@ -1,4 +1,5 @@
 """Everything of the finished book outside the story: language, titles, table of contents, page direction."""
+
 from __future__ import annotations
 
 import posixpath
@@ -13,7 +14,9 @@ DC = "{http://purl.org/dc/elements/1.1/}"
 # A Japanese book is set in vertical columns and turns pages from the right. !important, because
 # the publisher puts the rule on a class, which beats a plain element selector.
 VERTICAL_CSS_MARKER = "/* ---- vertical -> horizontal (vi output) ---- */"
-VERTICAL_CSS = VERTICAL_CSS_MARKER + """
+VERTICAL_CSS = (
+    VERTICAL_CSS_MARKER
+    + """
 html, body, body * {
   writing-mode: horizontal-tb !important;
   -epub-writing-mode: horizontal-tb !important;
@@ -22,6 +25,7 @@ html, body, body * {
   -webkit-text-combine: none !important;
 }
 """
+)
 _VERTICAL_RE = re.compile(rb"writing-mode\s*:\s*(?:vertical|tb-rl)")
 
 # Book furniture only, never words of one series.
@@ -55,11 +59,12 @@ LABELS = {
     "版权": "Bản quyền",
     "版權": "Bản quyền",
 }
-_DIGITS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
-           "六": 6, "七": 7, "八": 8, "九": 9}
+_DIGITS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _UNITS = {"十": 10, "百": 100, "千": 1000}
-_CHAPTER_RE = re.compile(r"^(?:(?:Chapter|Chương)\s+(\d+(?:[.-]\d+)?)|第\s*(\d+|[零一二三四五六七八九十百千两]+)\s*章)[\s:：.、\-–—]*",
-                         re.IGNORECASE)
+_CHAPTER_RE = re.compile(
+    r"^(?:(?:Chapter|Chương)\s+(\d+(?:[.-]\d+)?)|第\s*(\d+|[零一二三四五六七八九十百千两]+)\s*章)[\s:：.、\-–—]*",
+    re.IGNORECASE,
+)
 
 
 def localize_book(book: dict, translated: dict) -> None:
@@ -75,8 +80,11 @@ def localize_book(book: dict, translated: dict) -> None:
     if from_right:
         spine.set("page-progression-direction", "ltr")
     book["entries"][book["opf_name"]] = _xml(package)
-    if from_right or any(_VERTICAL_RE.search(data) for name, data in book["entries"].items()
-                         if name.lower().endswith((".css", ".xhtml", ".html", ".htm"))):
+    if from_right or any(
+        _VERTICAL_RE.search(data)
+        for name, data in book["entries"].items()
+        if name.lower().endswith((".css", ".xhtml", ".html", ".htm"))
+    ):
         _make_horizontal(book)
 
     for name, data in book["entries"].items():
@@ -143,8 +151,10 @@ def _toc_labels(book: dict, translated: dict) -> dict:
     """{original: translation} from a contents page in the spine; its lists line up by position."""
     for name in book["spine"]:
         if "toc" in posixpath.basename(name).lower() and name in translated:
-            before, after = ([li.get_text(" ", strip=True) for li in BeautifulSoup(page, "html.parser").find_all("li")]
-                             for page in (book["entries"][name], translated[name]))
+            before, after = (
+                [li.get_text(" ", strip=True) for li in BeautifulSoup(page, "html.parser").find_all("li")]
+                for page in (book["entries"][name], translated[name])
+            )
             if before and len(before) == len(after):
                 return dict(zip(before, after))
     return {}

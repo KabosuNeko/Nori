@@ -1,4 +1,5 @@
 """Finding speech in any quotes, and listing it for an agent to read."""
+
 import re
 import unittest
 from unittest import mock
@@ -23,20 +24,33 @@ class TestSpeech(unittest.TestCase):
     def test_speech_over_several_blocks(self):
         for left, right in ("“”", '""', "「」"):
             # The mark may be repeated on each paragraph, or written once at each end.
-            self.assertEqual(spoken(f"{left}Một.", f"{left}Hai.{right}", "Kể."), [[f"{left}Một."], [f"{left}Hai.{right}"], []])
-            self.assertEqual(spoken(f"{left}Một.", "Hai.", f"Ba.{right} Kể.", "Kể."),
-                             [[f"{left}Một."], ["Hai."], [f"Ba.{right}"], []])
+            self.assertEqual(
+                spoken(f"{left}Một.", f"{left}Hai.{right}", "Kể."), [[f"{left}Một."], [f"{left}Hai.{right}"], []]
+            )
+            self.assertEqual(
+                spoken(f"{left}Một.", "Hai.", f"Ba.{right} Kể.", "Kể."),
+                [[f"{left}Một."], ["Hai."], [f"Ba.{right}"], []],
+            )
 
     def test_a_forgotten_mark_does_not_swallow_the_narration(self):
         for left, right in ("“”", '""', "「」"):
-            self.assertEqual(spoken(f"{left}Một.", "Kể.", f"Nó: {left}Hai.{right}"), [[f"{left}Một."], [], [f"{left}Hai.{right}"]])
+            self.assertEqual(
+                spoken(f"{left}Một.", "Kể.", f"Nó: {left}Hai.{right}"), [[f"{left}Một."], [], [f"{left}Hai.{right}"]]
+            )
             self.assertEqual(spoken(f"{left}Một.", "Kể."), [[f"{left}Một."], []])
 
     def test_pronouns_can_be_fixed_in_the_same_quotes(self):
         for left, right in ("“”", '""', "「」"):
-            self.assertEqual(problem(f"<p>{left}Tôi đi.</p><p>Tôi về.{right} Tôi kể.</p>",
-                                     f"<p>{left}Tao đi.</p><p>Tao về.{right} Tôi kể.</p>"), "")
-            self.assertIn("ngoài ngoặc kép", problem(f"<p>{left}Đi.{right} Tôi kể.</p>", f"<p>{left}Đi.{right} Tao kể.</p>"))
+            self.assertEqual(
+                problem(
+                    f"<p>{left}Tôi đi.</p><p>Tôi về.{right} Tôi kể.</p>",
+                    f"<p>{left}Tao đi.</p><p>Tao về.{right} Tôi kể.</p>",
+                ),
+                "",
+            )
+            self.assertIn(
+                "ngoài ngoặc kép", problem(f"<p>{left}Đi.{right} Tôi kể.</p>", f"<p>{left}Đi.{right} Tao kể.</p>")
+            )
 
 
 class TestDialogue(BookCase):
@@ -49,8 +63,10 @@ class TestDialogue(BookCase):
         return out
 
     def test_only_speech_with_a_pronoun_is_listed_with_its_source(self):
-        out = self.show("<p>He sat.</p><p>“You go,” he said.</p><p>“Yes.”</p>",
-                        "<p>Nó ngồi.</p><p>“Mày đi đi,” nó nói.</p><p>“Vâng.”</p>")
+        out = self.show(
+            "<p>He sat.</p><p>“You go,” he said.</p><p>“Yes.”</p>",
+            "<p>Nó ngồi.</p><p>“Mày đi đi,” nó nói.</p><p>“Vâng.”</p>",
+        )
         self.assertEqual(self.code, 0)
         self.assertIn("[2] “You go,” he said.\n    “Mày đi đi,” nó nói.", out)
         self.assertNotIn("[3]", out)
@@ -64,7 +80,9 @@ class TestDialogue(BookCase):
         self.assertNotIn("từ20", out)
 
     def test_narration_that_uses_an_address_word_is_apart(self):
-        out = self.show("<p>a</p><p>b</p><p>c</p>", "<p>Tao đi về.</p><p>Anh và mình, nhíu mày, mày mò.</p><p>Tôi đi.</p>")
+        out = self.show(
+            "<p>a</p><p>b</p><p>c</p>", "<p>Tao đi về.</p><p>Anh và mình, nhíu mày, mày mò.</p><p>Tôi đi.</p>"
+        )
         self.assertRegex(out, r"(?s)Lời kể.*\[1\] Tao đi về\.")
         self.assertNotIn("[2]", out)
         self.assertNotIn("[3]", out)
@@ -73,7 +91,9 @@ class TestDialogue(BookCase):
         self.assertIn("[2] Anh và mình, nhíu …", out)
 
     def test_speech_that_lost_its_quotes_is_still_listed(self):
-        self.assertIn("[1] “I go.”\n    Tôi đi.\n    (bản dịch không có ngoặc kép)", self.show("<p>“I go.”</p>", "<p>Tôi đi.</p>"))
+        self.assertIn(
+            "[1] “I go.”\n    Tôi đi.\n    (bản dịch không có ngoặc kép)", self.show("<p>“I go.”</p>", "<p>Tôi đi.</p>")
+        )
 
     def test_blocks_that_cannot_be_paired_are_listed_and_say_so(self):
         out = self.show("<p>“I go.”</p><p>“You.”</p>", "<p>“Tôi đi.” “Mày.”</p>")

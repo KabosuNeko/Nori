@@ -1,4 +1,5 @@
 """PDF to EPUB, with its two libraries stubbed out."""
+
 import contextlib
 import io
 import os
@@ -13,8 +14,8 @@ class TestPdf2EpubSplit(unittest.TestCase):
     def setUp(self):
         import importlib
         import sys
-        stubs = {"pymupdf": types.ModuleType("pymupdf"),
-                 "ebooklib": types.ModuleType("ebooklib")}
+
+        stubs = {"pymupdf": types.ModuleType("pymupdf"), "ebooklib": types.ModuleType("ebooklib")}
         stubs["ebooklib"].epub = types.ModuleType("epub")
         self._saved = {k: sys.modules.get(k) for k in stubs}
         sys.modules.update(stubs)
@@ -23,6 +24,7 @@ class TestPdf2EpubSplit(unittest.TestCase):
 
     def tearDown(self):
         import sys
+
         sys.path.pop(0)
         for k, v in self._saved.items():
             if v is None:
@@ -69,20 +71,15 @@ class TestPdf2EpubSplit(unittest.TestCase):
         self.assertEqual(self.p2e.html_body("A < B & C"), "<p>A &lt; B &amp; C</p>")
 
     def test_common_suffix_numbered_and_single_names(self):
-        self.assertEqual(self.p2e.common_suffix(["Truyện A 01", "Truyện A 02"]),
-                         "Truyện A")
-        self.assertEqual(self.p2e.common_suffix(["Hồi 1 - Series", "Hồi 2 - Series"]),
-                         "Series")
-        self.assertEqual(self.p2e.common_suffix(["Series 1 - Chapter", "Series 2 - Chapter"]),
-                         "Series")
+        self.assertEqual(self.p2e.common_suffix(["Truyện A 01", "Truyện A 02"]), "Truyện A")
+        self.assertEqual(self.p2e.common_suffix(["Hồi 1 - Series", "Hồi 2 - Series"]), "Series")
+        self.assertEqual(self.p2e.common_suffix(["Series 1 - Chapter", "Series 2 - Chapter"]), "Series")
         self.assertEqual(self.p2e.common_suffix(["Only One"]), "")
         # Generic chapter words and numeric-only tails are not series labels.
         self.assertEqual(self.p2e.common_suffix(["Hồi 1", "Hồi 2"]), "")
         self.assertEqual(self.p2e.common_suffix(["A 1", "B 1"]), "")
-        self.assertEqual(self.p2e._strip_series_label("Hồi Thứ 1 (Nhất): A", "Hồi"),
-                         "Hồi Thứ 1 (Nhất): A")
-        self.assertEqual(self.p2e._strip_series_label("Series - Hồi 1", "Series"),
-                         "Hồi 1")
+        self.assertEqual(self.p2e._strip_series_label("Hồi Thứ 1 (Nhất): A", "Hồi"), "Hồi Thứ 1 (Nhất): A")
+        self.assertEqual(self.p2e._strip_series_label("Series - Hồi 1", "Series"), "Hồi 1")
 
     def test_build_epub_writes_atomically(self):
         mod = self.p2e.epub
@@ -91,17 +88,31 @@ class TestPdf2EpubSplit(unittest.TestCase):
             def __init__(self):
                 self.toc = ()
                 self.spine = []
-            def set_identifier(self, *_a): pass
-            def set_title(self, *_a): pass
-            def set_language(self, *_a): pass
-            def add_author(self, *_a): pass
-            def add_item(self, *_a): pass
-            def set_cover(self, *_a): pass
+
+            def set_identifier(self, *_a):
+                pass
+
+            def set_title(self, *_a):
+                pass
+
+            def set_language(self, *_a):
+                pass
+
+            def add_author(self, *_a):
+                pass
+
+            def add_item(self, *_a):
+                pass
+
+            def set_cover(self, *_a):
+                pass
 
         class FakeItem:
             def __init__(self, *a, **kw):
                 self.content = ""
-            def add_link(self, *a, **kw): pass
+
+            def add_link(self, *a, **kw):
+                pass
 
         mod.EpubBook = FakeBook
         mod.EpubItem = FakeItem
@@ -133,7 +144,12 @@ class TestPdf2EpubSplit(unittest.TestCase):
             for path in (source, book):
                 with open(path, "w") as f:
                     f.write("x")
-            for argv in ([source], [source, "-o", book], [source, "-o", os.path.join(tmp, "link.pdf")], [tmp, "-o", book]):
+            for argv in (
+                [source],
+                [source, "-o", book],
+                [source, "-o", os.path.join(tmp, "link.pdf")],
+                [tmp, "-o", book],
+            ):
                 err = io.StringIO()
                 with self.subTest(argv), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
                     self.p2e.main(argv)

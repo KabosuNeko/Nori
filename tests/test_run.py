@@ -1,4 +1,5 @@
 """Whole runs: ways to lose text, overwrite a book, mix caches, or claim to be done when it is not."""
+
 import io
 import json
 import os
@@ -25,7 +26,8 @@ class RunCase(BookCase):
     def translate(self, *flags, fake=None, book=None):
         self.fake = fake or FakeModel()
         code, self.stdout, self.stderr = self.run_command(
-            run.main, book or self.book, "--out", self.out, "--cache-dir", self.cache, *flags, fake=self.fake)
+            run.main, book or self.book, "--out", self.out, "--cache-dir", self.cache, *flags, fake=self.fake
+        )
         return code
 
     def result(self, name="chap1"):
@@ -37,13 +39,23 @@ class TestEncoding(RunCase):
 
     def page(self, declared, codec, text=TEXT):
         self.setUp()
-        make_book(self.book, {"chap1": page(f"<p>{text}</p>", declaration=declared and
-                                            f"<?xml version='1.0' encoding='{declared}'?>").encode(codec)})
+        make_book(
+            self.book,
+            {
+                "chap1": page(
+                    f"<p>{text}</p>", declaration=declared and f"<?xml version='1.0' encoding='{declared}'?>"
+                ).encode(codec)
+            },
+        )
         return self.translate()
 
     def test_declared_encoding_reaches_the_model_and_the_book(self):
-        for declared, codec in (("utf-16", "utf-16"), ("gb2312", "gb18030"), ("Shift_JIS", "cp932"),
-                                ("iso-2022-jp", "iso-2022-jp")):
+        for declared, codec in (
+            ("utf-16", "utf-16"),
+            ("gb2312", "gb18030"),
+            ("Shift_JIS", "cp932"),
+            ("iso-2022-jp", "iso-2022-jp"),
+        ):
             with self.subTest(declared):
                 self.assertEqual(self.page(declared, codec), 0)
                 self.assertIn(self.TEXT, self.fake.sent)
@@ -51,8 +63,14 @@ class TestEncoding(RunCase):
                 self.assertIn("encoding='utf-8'", self.result())
 
     def test_charset_in_a_meta_tag(self):
-        make_book(self.book, {"chap1": page(f"<p>{self.TEXT}</p>", head='<meta charset="gbk"/><title>t</title>',
-                                            declaration="").encode("gbk")})
+        make_book(
+            self.book,
+            {
+                "chap1": page(
+                    f"<p>{self.TEXT}</p>", head='<meta charset="gbk"/><title>t</title>', declaration=""
+                ).encode("gbk")
+            },
+        )
         self.assertEqual(self.translate(), 0)
         self.assertIn(self.TEXT, self.result())
         self.assertIn('charset="utf-8"', self.result())
@@ -63,8 +81,12 @@ class TestEncoding(RunCase):
             self.assertIn("encoding='utf-8'", self.result())
 
     def test_uncertain_encoding_stops_before_the_model(self):
-        for declared, codec, text in (("", "gbk", self.TEXT), ("utf-8", "gbk", self.TEXT), ("gbk", "utf-8", self.TEXT),
-                                      ("x-none", "latin-1", "é")):
+        for declared, codec, text in (
+            ("", "gbk", self.TEXT),
+            ("utf-8", "gbk", self.TEXT),
+            ("gbk", "utf-8", self.TEXT),
+            ("x-none", "latin-1", "é"),
+        ):
             with self.subTest(declared=declared, codec=codec):
                 self.assertEqual(self.page(declared, codec, text), 1)
                 self.assertIn("OEBPS/chap1.xhtml", self.stderr)
@@ -81,8 +103,14 @@ class TestInputsAreNeverOverwritten(RunCase):
         (self.dir / "link.epub").symlink_to(self.book)
         os.link(self.book, self.dir / "hard.epub")
         (self.dir / "folder").symlink_to(self.dir)
-        for out in (self.book, self.dir / "link.epub", self.dir / "hard.epub", self.dir / "folder" / "source.epub",
-                    os.path.relpath(self.book), f"{self.dir}/folder/../{self.dir.name}/source.epub"):
+        for out in (
+            self.book,
+            self.dir / "link.epub",
+            self.dir / "hard.epub",
+            self.dir / "folder" / "source.epub",
+            os.path.relpath(self.book),
+            f"{self.dir}/folder/../{self.dir.name}/source.epub",
+        ):
             for flags in ((), ("--dry-run",)):
                 with self.subTest(out=out, flags=flags):
                     self.out = out
@@ -139,11 +167,13 @@ class TestCacheReuse(RunCase):
 
     def test_interrupted_run_remembers_each_setup(self):
         """Stopped after chapter 1, glossary changed, resumed, glossary changed back."""
+
         class Stops(FakeModel):
             def __call__(self, backend, system, user, **options):
                 if "letter" in user:
                     raise KeyboardInterrupt
                 return super().__call__(backend, system, user, **options)
+
         with self.assertRaises(KeyboardInterrupt):
             self.translate(fake=Stops())
         self.write("glossary.txt", "night\tKHÁC\nletter\tKHÁC\n")
@@ -187,6 +217,7 @@ class TestExitCodes(RunCase):
                 if "BAD" in user:
                     raise model.BackendError("boom")
                 return super().__call__(backend, system, user, **options)
+
         make_book(self.book, {"chap2": page("<p>BAD</p>")})
         self.assertEqual(self.translate("--no-qa", fake=Fails()), 1)
         self.assertIn("OEBPS/chap2.xhtml", self.stderr.splitlines()[-1])
@@ -202,6 +233,7 @@ class TestExitCodes(RunCase):
                 if user.startswith("SOURCE:"):
                     raise model.BackendError("busy")
                 return super().__call__(backend, system, user, **options)
+
         make_book(self.book, {"chap1": page("<p>Nobody came to the door.</p>")})
         write_text(self.cache / "OEBPS__chap1.xhtml.html", page("<p>Nobody came to the door.</p>"))
         self.assertEqual(self.translate(fake=NoReview()), 0)
@@ -210,8 +242,10 @@ class TestExitCodes(RunCase):
 
     def test_lint_fails_on_missing_chapters_and_passes_a_clean_book(self):
         make_book(self.book)
-        fine = {"chap1": "<h1>Chương Một</h1><p>Đó là một đêm tối và bão. <i>Gió hú</i> qua rặng thông. Cô thì thào: “Đừng đi.”</p>",
-                "chap2": "<h1>Chương Hai</h1><p>Anh mở lá thư bằng đôi tay <b>run rẩy</b> rồi đọc dòng đầu tiên.</p>"}
+        fine = {
+            "chap1": "<h1>Chương Một</h1><p>Đó là một đêm tối và bão. <i>Gió hú</i> qua rặng thông. Cô thì thào: “Đừng đi.”</p>",
+            "chap2": "<h1>Chương Hai</h1><p>Anh mở lá thư bằng đôi tay <b>run rẩy</b> rồi đọc dòng đầu tiên.</p>",
+        }
         for name, body in [(None, ""), *fine.items()]:
             if name:
                 write_text(self.cache / f"OEBPS__{name}.xhtml.html", page(body))
@@ -236,8 +270,11 @@ class TestNoWastedCalls(RunCase):
         make_book(self.book)
         names = [f"x{i}" for i in range(8)]
         opf = read_zip(self.book)["OEBPS/content.opf"].decode()
-        opf = opf.replace("</manifest>", "".join(
-            f'<item id="{n}" href="{n}.xhtml" media-type="application/xhtml+xml"/>' for n in names) + "</manifest>")
+        opf = opf.replace(
+            "</manifest>",
+            "".join(f'<item id="{n}" href="{n}.xhtml" media-type="application/xhtml+xml"/>' for n in names)
+            + "</manifest>",
+        )
         opf = opf.replace("</spine>", "".join(f'<itemref idref="{n}"/>' for n in names) + "</spine>")
         make_book(self.book, {n: page(f"<p>Chapter {n}.</p>") for n in names}, {"OEBPS/content.opf": opf.encode()})
 
@@ -252,6 +289,7 @@ class TestNoWastedCalls(RunCase):
         def interrupted(futures):
             next(iter(futures)).result()
             raise KeyboardInterrupt
+
         with mock.patch.object(run, "as_completed", interrupted), self.assertRaises(KeyboardInterrupt):
             self.translate("--parallel", 2, "--no-qa", fake=Slow())
         self.assertLess(len(self.fake.sent), 8)
@@ -267,9 +305,17 @@ class TestNoWastedCalls(RunCase):
 
         def broke(request, timeout=None):
             calls.append(1)
-            raise urllib.error.HTTPError("u", status, "x", {}, io.BytesIO(json.dumps({"error": {"message": reason}}).encode()))
-        with mock.patch.object(urllib.request, "urlopen", broke), mock.patch.dict(model.KEYS, openrouter=["k"]), \
-                mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err, mock.patch("time.sleep"):
+            raise urllib.error.HTTPError(
+                "u", status, "x", {}, io.BytesIO(json.dumps({"error": {"message": reason}}).encode())
+            )
+
+        with (
+            mock.patch.object(urllib.request, "urlopen", broke),
+            mock.patch.dict(model.KEYS, openrouter=["k"]),
+            mock.patch("sys.stdout", io.StringIO()),
+            mock.patch("sys.stderr", io.StringIO()) as err,
+            mock.patch("time.sleep"),
+        ):
             code = run.main([str(self.book), "--out", str(self.out)])
         self.assertEqual((code, len(calls)), (1, 1))
         self.assertEqual(err.getvalue().count(reason), 1)
@@ -288,12 +334,16 @@ class TestNoWastedCalls(RunCase):
     def test_a_book_without_a_spine_or_without_text_is_not_a_success(self):
         make_book(self.book)
         opf = read_zip(self.book)["OEBPS/content.opf"].decode()
-        for change, reason in ((lambda s: s[:s.index("<spine>")] + "</package>", "spine"),
-                               (lambda s: s.replace('<itemref idref="c1"/>', "").replace('<itemref idref="c2"/>', ""), "spine")):
+        for change, reason in (
+            (lambda s: s[: s.index("<spine>")] + "</package>", "spine"),
+            (lambda s: s.replace('<itemref idref="c1"/>', "").replace('<itemref idref="c2"/>', ""), "spine"),
+        ):
             make_book(self.book, extra={"OEBPS/content.opf": change(opf).encode()})
             self.assertEqual(self.translate(), 1)
             self.assertIn(reason, self.stderr)
-        make_book(self.book, {name: page("<img src='x.jpg' alt=''/>") for name in ("chap1", "chap2")}, {"OEBPS/x.jpg": b"x"})
+        make_book(
+            self.book, {name: page("<img src='x.jpg' alt=''/>") for name in ("chap1", "chap2")}, {"OEBPS/x.jpg": b"x"}
+        )
         self.assertEqual(self.translate(), 1)
         self.assertIn("không có chương nào có chữ", self.stderr)
 

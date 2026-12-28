@@ -1,4 +1,5 @@
 """Cắt spine còn N mục đầu để dịch thử mà vẫn giữ đúng số thứ tự chương."""
+
 from __future__ import annotations
 
 import argparse
@@ -25,8 +26,8 @@ def main(argv=None) -> int:
     refs = list(_ITEMREF_RE.finditer(opf))
     if len(refs) != len(book["spine"]):
         parser.error("không đọc được spine")
-    for ref in reversed(refs[args.keep:]):
-        opf = opf[:ref.start()] + opf[ref.end():]
+    for ref in reversed(refs[args.keep :]):
+        opf = opf[: ref.start()] + opf[ref.end() :]
     write_epub(book, args.out, {book["opf_name"]: opf.encode("utf-8")})
     print(f"{args.out}: giữ {args.keep}/{len(book['spine'])} mục, tới {book['spine'][args.keep - 1]}")
     return 0

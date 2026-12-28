@@ -1,4 +1,5 @@
 """After a chapter is translated: one retry of proven damage, then the model's review as a report."""
+
 from __future__ import annotations
 
 import json
@@ -10,8 +11,15 @@ from nori.cache import BEFORE_RETRY, PAGE, REVIEW, STATE, chapter_file
 from nori.check import SENTENCE_END_RE, foreign_scripts, high, lint_chapter, save_lint, technical
 from nori.files import write_json, write_text
 from nori.markup import (
-    SCENE_BREAK_RE, SOURCE_MARKER_RE, count_words, parse_page, placeholder_ids, protect_inline, restore_sentinels,
-    rewrite_block, visible_text,
+    SCENE_BREAK_RE,
+    SOURCE_MARKER_RE,
+    count_words,
+    parse_page,
+    placeholder_ids,
+    protect_inline,
+    restore_sentinels,
+    rewrite_block,
+    visible_text,
 )
 from nori.model import BackendError
 from nori.support import glossary_notes
@@ -21,16 +29,16 @@ REVIEW_PROMPT = (
     "Bạn là chuyên gia QA/QC biên tập tiểu thuyết dịch. Người dùng gửi cặp "
     "SOURCE (ngôn ngữ gốc) và DST (bản dịch tiếng Việt) của MỘT CHƯƠNG.\n"
     "Kiểm tra BẢN DỊCH (DST) và trả về DUY NHẤT một JSON object chứa danh sách các lỗi tìm thấy:\n"
-    "{\"errors\": [\n"
+    '{"errors": [\n'
     "  {\n"
-    "    \"severity\": \"HIGH\" | \"LOW\",\n"
-    "    \"type\": \"LEAK\" | \"UNTRANSLATED\" | \"GLOSSARY\" | \"PRONOUN\" | \"HALLUCINATION\" | \"MISTRANSLATION\" | \"STYLE\",\n"
-    "    \"src\": \"câu gốc\",\n"
-    "    \"dst\": \"câu dịch bị lỗi\",\n"
-    "    \"detail\": \"mô tả ngắn về lỗi\"\n"
+    '    "severity": "HIGH" | "LOW",\n'
+    '    "type": "LEAK" | "UNTRANSLATED" | "GLOSSARY" | "PRONOUN" | "HALLUCINATION" | "MISTRANSLATION" | "STYLE",\n'
+    '    "src": "câu gốc",\n'
+    '    "dst": "câu dịch bị lỗi",\n'
+    '    "detail": "mô tả ngắn về lỗi"\n'
     "  }\n"
     "]}\n\n"
-    "Nếu bản dịch chuẩn xác và không có lỗi nào, trả về đúng: {\"errors\": []}\n\n"
+    'Nếu bản dịch chuẩn xác và không có lỗi nào, trả về đúng: {"errors": []}\n\n'
     "TRÍCH DẪN: trường src phải chép NGUYÊN VĂN câu trong SOURCE và dst phải chép "
     "NGUYÊN VĂN câu tương ứng trong DST (không diễn giải lại); finding không trích "
     "được nguyên văn sẽ bị bỏ qua và không kích hoạt sửa lỗi.\n"
@@ -52,7 +60,7 @@ BLOCK_RETRY_HEADER = (
     "các block này và sửa dứt điểm từng lỗi, giữ nguyên mọi thứ khác, giữ nguyên "
     "placeholder [[#N ...]] và token [[tag]]...[[/tag]]):\n"
 )
-_QUOTES = "\"“”«»「」"
+_QUOTES = '"“”«»「」'
 TERMS_FILE = "qa_terms.txt"
 _TERM_TYPES = {"UNTRANSLATED", "GLOSSARY", "LEAK", "PRONOUN"}
 _TERMS_LOCK = threading.Lock()
@@ -107,10 +115,16 @@ def retry_damage(job: Job, doc: str, html: str, broken: list) -> tuple:
     _, source_blocks = parse_page(job.source(doc), job.src)
     damaged = sorted({f.block for f in broken if f.block is not None})
     text = " ".join(source_blocks[i].get_text(" ") for i in damaged if i < len(source_blocks))
-    if (len(blocks) == len(source_blocks) and all(f.block is not None for f in broken)
-            and len(text) <= CHUNK_CHARS and count_words(text) <= model.PROVIDERS[job.backend.provider].chunk_words
-            and all(_same_placeholders(source_blocks[i], blocks[i]) for i in damaged)):
-        refused = _retry_blocks(job, job.support.cast.full(job.number(doc)), damaged, source_blocks, blocks, problems, text)
+    if (
+        len(blocks) == len(source_blocks)
+        and all(f.block is not None for f in broken)
+        and len(text) <= CHUNK_CHARS
+        and count_words(text) <= model.PROVIDERS[job.backend.provider].chunk_words
+        and all(_same_placeholders(source_blocks[i], blocks[i]) for i in damaged)
+    ):
+        refused = _retry_blocks(
+            job, job.support.cast.full(job.number(doc)), damaged, source_blocks, blocks, problems, text
+        )
         if refused:
             return None, f"không nhận, {refused}"
         fixed = str(soup)
@@ -128,12 +142,15 @@ def _same_placeholders(source, translated) -> bool:
     return ids[0] == ids[1] and not SOURCE_MARKER_RE.search(source.decode_contents())
 
 
-def _retry_blocks(job: Job, cast: str, damaged: list, source_blocks: list, blocks: list, problems: str, text: str) -> str:
+def _retry_blocks(
+    job: Job, cast: str, damaged: list, source_blocks: list, blocks: list, problems: str, text: str
+) -> str:
     """Rewrite the damaged blocks in place; why not, when any answer is unusable (then nothing changes)."""
     glossary = glossary_notes(job.support.glossary, text)
     instructions = job.support.instructions + BLOCK_RETRY_HEADER + problems
-    system, plain_system = (system_prompt(job.src, cast, instructions, json_mode=mode, glossary=glossary)
-                            for mode in (True, False))
+    system, plain_system = (
+        system_prompt(job.src, cast, instructions, json_mode=mode, glossary=glossary) for mode in (True, False)
+    )
     sources = [protect_inline(source_blocks[i].decode_contents(), {})[0] for i in damaged]
     answers = translate_chunk(job.backend, system, plain_system, sources)
     for i, source, answer in zip(damaged, sources, answers):
@@ -178,14 +195,21 @@ def ask_review(job: Job, doc: str, html: str) -> tuple:
     texts = [soup.get_text("\n") for soup, _ in pages]
     parts, unreviewed = review_parts(texts, *([block.get_text("\n") for block in blocks] for _, blocks in pages))
     cast = job.support.cast.full(job.number(doc))
-    support = [f"{name}:\n{text}" for name, text in (
-        ("GLOSSARY", job.support.glossary_text), ("CAST", cast + "\n" if cast else ""),
-        ("INSTRUCTIONS", job.support.instructions)) if text]
+    support = [
+        f"{name}:\n{text}"
+        for name, text in (
+            ("GLOSSARY", job.support.glossary_text),
+            ("CAST", cast + "\n" if cast else ""),
+            ("INSTRUCTIONS", job.support.instructions),
+        )
+        if text
+    ]
     found = []
     for source, translation in parts:
         user = "\n\n".join([f"SOURCE:\n{source}", f"DST (bản dịch):\n{translation}", *support])
-        answer = model.ask(job.backend, REVIEW_PROMPT, user, temperature=REVIEW_TEMPERATURE,
-                           max_tokens=REVIEW_TOKENS, json_mode=True)
+        answer = model.ask(
+            job.backend, REVIEW_PROMPT, user, temperature=REVIEW_TEMPERATURE, max_tokens=REVIEW_TOKENS, json_mode=True
+        )
         errors = read_errors(answer)
         if errors is None:
             # Saving it would mark the chapter as reviewed with 0 errors forever.
@@ -205,8 +229,10 @@ def review_parts(texts: list, source_blocks: list, blocks: list) -> tuple:
         return [tuple(texts)], ""
     if len(source_blocks) != len(blocks):
         cut = tuple(text if len(text) <= REVIEW_CHARS else text[:REVIEW_CHARS] + "\n...(truncated)" for text in texts)
-        return [cut], (f"chưa QA sau ký tự {REVIEW_CHARS} vì số khối lệch "
-                       f"(bản gốc {len(texts[0])}, bản dịch {len(texts[1])} ký tự)")
+        return [cut], (
+            f"chưa QA sau ký tự {REVIEW_CHARS} vì số khối lệch "
+            f"(bản gốc {len(texts[0])}, bản dịch {len(texts[1])} ký tự)"
+        )
     parts = [([], [])]
     for pair in zip(source_blocks, blocks):
         if parts[-1][0] and any(len("\n".join([*side, text])) > REVIEW_CHARS for side, text in zip(parts[-1], pair)):
@@ -254,12 +280,18 @@ def _contains(text: str, quote: str) -> bool:
 
 def collect_terms(cache_dir: Path, doc: str, errors: list) -> None:
     """Add the findings about words to qa_terms.txt: candidates for the glossary, not entries."""
-    rows = [f"{e['type']}\t{e['src']}\t{e.get('dst') or ''}\t{e.get('detail') or ''}" for e in errors
-            if str(e.get("type")).upper() in _TERM_TYPES and e.get("src")]
+    rows = [
+        f"{e['type']}\t{e['src']}\t{e.get('dst') or ''}\t{e.get('detail') or ''}"
+        for e in errors
+        if str(e.get("type")).upper() in _TERM_TYPES and e.get("src")
+    ]
     path = Path(cache_dir, TERMS_FILE)
     with _TERMS_LOCK:
-        known = path.read_text(encoding="utf-8").splitlines() if path.exists() else [
-            "# QA findings cần cân nhắc cho glossary (type\tsrc\tdst\tdetail)"]
+        known = (
+            path.read_text(encoding="utf-8").splitlines()
+            if path.exists()
+            else ["# QA findings cần cân nhắc cho glossary (type\tsrc\tdst\tdetail)"]
+        )
         new = [row for row in dict.fromkeys(rows) if row not in known]
         if new:
             write_text(path, "\n".join([*known, f"# {doc}", *new]) + "\n")

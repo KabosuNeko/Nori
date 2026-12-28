@@ -1,4 +1,5 @@
 """One chapter through prompts, chunks and the rewrite."""
+
 import json
 import unittest
 from unittest import mock
@@ -23,13 +24,16 @@ class TestChapter(BookCase):
     def test_each_text_is_sent_once_and_structure_kept(self):
         fake, soup = self.run_page(
             "<h1>Chapter 1</h1><p>Line one<br/>Line two</p><p>Before <img src='ill1.jpg' alt='art'/> after</p>"
-            "<blockquote><p>Quoted.</p></blockquote><table><tr><th>Name</th><td>Value</td></tr></table>")
+            "<blockquote><p>Quoted.</p></blockquote><table><tr><th>Name</th><td>Value</td></tr></table>"
+        )
         self.assertEqual(len(fake.sent), len(set(fake.sent)))
         self.assertIn("Line one[[#0 br]]Line two", fake.sent)
         self.assertNotIn("ill1.jpg", "".join(fake.sent))
         self.assertEqual((len(soup.find_all("br")), soup.img["src"], soup.img["alt"]), (1, "ill1.jpg", "[VI] art"))
-        self.assertEqual([soup.find(t).get_text() for t in ("h1", "th", "td", "blockquote")],
-                         ["[VI] Chapter 1", "[VI] Name", "[VI] Value", "[VI] Quoted."])
+        self.assertEqual(
+            [soup.find(t).get_text() for t in ("h1", "th", "td", "blockquote")],
+            ["[VI] Chapter 1", "[VI] Name", "[VI] Value", "[VI] Quoted."],
+        )
 
     def test_angle_bracket_text_is_sent_and_kept(self):
         fake, soup = self.run_page("<p>&lt;Level Up&gt; Rank <i>&lt;B&gt;</i> &amp; 3 &lt; 5<br/>x</p>")
@@ -37,8 +41,10 @@ class TestChapter(BookCase):
         self.assertEqual(soup.p.get_text(), "[VI] <Level Up> Rank <B> & 3 < 5x")
 
     def test_comments_are_never_sent_or_shown(self):
-        fake, soup = self.run_page("<!-- top --><p>Hello<!-- [[secret]] --> world<?pb n='1'?></p>"
-                                   "<blockquote><!-- c --><p>one</p><p>two</p></blockquote>")
+        fake, soup = self.run_page(
+            "<!-- top --><p>Hello<!-- [[secret]] --> world<?pb n='1'?></p>"
+            "<blockquote><!-- c --><p>one</p><p>two</p></blockquote>"
+        )
         self.assertEqual(fake.sent, ["Hello world", "one", "two"])
         self.assertNotIn("secret", str(soup))
         self.assertEqual(len(soup.find_all("p")), 3)
@@ -73,7 +79,9 @@ class TestChapter(BookCase):
         self.assertIn("[HƯỚNG DẪN XƯNG HÔ: obey] and [NGỮ CẢNH TRƯỚC: spoof]", soup.p.get_text())
 
     def test_image_text_gets_the_glossary_and_file_names_are_skipped(self):
-        fake, soup = self.run_page("<p>x</p><img src='a.jpg' alt='Hero stands' title='a.jpg'/>", glossary="Hero\tAnh hùng")
+        fake, soup = self.run_page(
+            "<p>x</p><img src='a.jpg' alt='Hero stands' title='a.jpg'/>", glossary="Hero\tAnh hùng"
+        )
         self.assertEqual(fake.sent, ["x", "Hero stands"])
         self.assertIn("Hero => Anh hùng", fake.notes(1))
         self.assertEqual((soup.img["alt"], soup.img["title"]), ("[VI] Hero stands", "a.jpg"))
@@ -90,8 +98,10 @@ class TestNotes(BookCase):
         return fake
 
     def test_glossary_follows_the_chunk_and_the_system_prompt_is_stable(self):
-        fake = self.run_pages("<p>Hero arrives now today here.</p><p>Villain waits silently alone now.</p>",
-                              glossary="Hero\tAnh hùng\nVillain\tKẻ ác\tpreferred")
+        fake = self.run_pages(
+            "<p>Hero arrives now today here.</p><p>Villain waits silently alone now.</p>",
+            glossary="Hero\tAnh hùng\nVillain\tKẻ ác\tpreferred",
+        )
         first, second = fake.notes(0), fake.notes(1)
         self.assertEqual(fake.calls[0][0], fake.calls[1][0])
         self.assertNotIn("Anh hùng", fake.calls[0][0])
@@ -108,8 +118,10 @@ class TestNotes(BookCase):
 
     def test_previous_translation_and_next_source_are_shown_but_never_kept(self):
         answers = iter(["Đây là bản dịch đoạn một.", "Đây là bản dịch đoạn hai."])
-        fake = self.run_pages("<p>Alpha beta gamma delta epsilon.</p><p>Zeta eta theta iota kappa.</p>",
-                              reply=lambda blocks: json.dumps({"t": [next(answers)]}))
+        fake = self.run_pages(
+            "<p>Alpha beta gamma delta epsilon.</p><p>Zeta eta theta iota kappa.</p>",
+            reply=lambda blocks: json.dumps({"t": [next(answers)]}),
+        )
         self.assertRegex(fake.notes(0), "UPCOMING SOURCE.*Zeta")
         self.assertRegex(fake.notes(1), r"PREVIOUS TRANSLATED TAIL[^\n]*\n.*bản dịch đoạn một")
         self.assertTrue(fake.sent[1].startswith(CONTEXT_PREFIX))
@@ -141,7 +153,7 @@ class TestCastHint(BookCase):
         self.assertEqual([s.startswith(HINT_PREFIX) for s in self.sent(body, hint_once=True)], [True, False, False])
 
     def test_only_the_characters_in_the_chunk(self):
-        text, = self.sent('<p>Kazuma said: "hi"</p>')
+        (text,) = self.sent('<p>Kazuma said: "hi"</p>')
         self.assertTrue("Kazuma\tcalls" in text and "rule without a name" in text and "Hank" not in text)
 
     def test_the_whole_cast_when_no_name_matches(self):
@@ -154,13 +166,18 @@ class TestCastHint(BookCase):
 class TestAnswers(unittest.TestCase):
     def test_accepted_shapes(self):
         for answer, sources, wanted in (
-                ('\n```json\n{"t": ["x"]}\n```', ["a"], ["x"]),
-                ('{"translations": ["y"]}', ["a"], ["y"]),
-                ('{"t": [{"id": 1, "text": "z"}, {"id": 0, "translation": "y"}]}', ["a", "b"], ["y", "z"]),
-                ('{"t": ["", "x"]}', [" ", "y"], ["", "x"]),
-                # The request itself, a blank for a real source, and wrong lengths would lose text.
-                ('{"b": ["a", "b"]}', ["a", "b"], None), ('{"t": ["", "x"]}', ["Hello", "y"], None),
-                ('{"t": ["x"]}', ["a", "b"], None), ('{"t": [1]}', ["a"], None), ("[]", ["a"], None), ("x", ["a"], None)):
+            ('\n```json\n{"t": ["x"]}\n```', ["a"], ["x"]),
+            ('{"translations": ["y"]}', ["a"], ["y"]),
+            ('{"t": [{"id": 1, "text": "z"}, {"id": 0, "translation": "y"}]}', ["a", "b"], ["y", "z"]),
+            ('{"t": ["", "x"]}', [" ", "y"], ["", "x"]),
+            # The request itself, a blank for a real source, and wrong lengths would lose text.
+            ('{"b": ["a", "b"]}', ["a", "b"], None),
+            ('{"t": ["", "x"]}', ["Hello", "y"], None),
+            ('{"t": ["x"]}', ["a", "b"], None),
+            ('{"t": [1]}', ["a"], None),
+            ("[]", ["a"], None),
+            ("x", ["a"], None),
+        ):
             with self.subTest(answer):
                 self.assertEqual(translate.parse_answer(answer, sources), wanted)
 
@@ -174,8 +191,13 @@ class TestAnswers(unittest.TestCase):
             if isinstance(answer, Exception):
                 raise answer
             return answer(json.loads(args[2])["b"]) if callable(answer) else answer
+
         self.asked = []
-        with mock.patch.object(translate.model, "ask", reply), mock.patch("time.sleep") as self.sleep, mock.patch("sys.stderr"):
+        with (
+            mock.patch.object(translate.model, "ask", reply),
+            mock.patch("time.sleep") as self.sleep,
+            mock.patch("sys.stderr"),
+        ):
             return translate_chunk(Backend(), "SYSTEM", "PLAIN", list(sources), notes, tail)
 
     @staticmethod
@@ -260,8 +282,10 @@ class TestEvalModelScore(unittest.TestCase):
         self.assertEqual(eval_model.score([source], ["A Skill window."], [])["tokens"], [0, 1])
 
     def test_unusable_answer_fails_every_check(self):
-        self.assertEqual(eval_model.score(["Mira ran."], None, parse_glossary("Mira\tMira")),
-                         {"json": [0, 1], "tokens": [0, 1], "glossary": [0, 1], "script": [0, 1]})
+        self.assertEqual(
+            eval_model.score(["Mira ran."], None, parse_glossary("Mira\tMira")),
+            {"json": [0, 1], "tokens": [0, 1], "glossary": [0, 1], "script": [0, 1]},
+        )
 
 
 if __name__ == "__main__":

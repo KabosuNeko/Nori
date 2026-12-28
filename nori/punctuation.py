@@ -5,6 +5,7 @@
 Chỉ đổi kiểu ngoặc kép, dấu lửng và khoảng trắng quanh dấu câu. Không thêm dấu ngoặc
 bị thiếu: các đoạn đó được liệt kê để hỏi. Chạy lại không đổi gì thêm.
 """
+
 import argparse
 import collections
 import re
@@ -22,8 +23,7 @@ RULES = (
     ("khoảng trắng cứng, khoảng trắng thừa", re.compile(r"[ \xa0\t\r\n]{2,}|[\xa0\t\r\n]"), " "),
     ("dấu lửng", re.compile(r"…?\.{2,}[.…]*|…[.…]+"), "…"),
     ("khoảng trắng trước dấu câu", re.compile(r"(?<=[\w”’)\]?!]) (?=[,.;:!?…])"), ""),
-    ("thiếu khoảng trắng sau dấu câu",
-     re.compile(r"(?<=[^\W\d_][,;:!?])(?=[^\W\d_])|(?<=[^\W\d_]…)(?=[^\W\d_])"), " "),
+    ("thiếu khoảng trắng sau dấu câu", re.compile(r"(?<=[^\W\d_][,;:!?])(?=[^\W\d_])|(?<=[^\W\d_]…)(?=[^\W\d_])"), " "),
 )
 SENTENCE_GLUE = re.compile(r"(?<=[^\W\d_])\.(?=[^\W\d_])")
 
@@ -54,8 +54,10 @@ def _sub(text, label, pattern, new, counts):
     kept = [m.span() for m in KEEP.finditer(str(text))]
     for m in reversed(list(pattern.finditer(str(text)))):
         # A space in front of a smiley touches its first character.
-        if any(a <= m.start() < b or a < m.end() < b or (m.end() == a and m.start() < a) for a, b in kept) \
-                and label != RULES[0][0]:
+        if (
+            any(a <= m.start() < b or a < m.end() < b or (m.end() == a and m.start() < a) for a, b in kept)
+            and label != RULES[0][0]
+        ):
             continue
         text.replace(m.start(), m.end(), new)
         counts[label] += 1
@@ -63,7 +65,7 @@ def _sub(text, label, pattern, new, counts):
 
 def _looks(string, i):
     """'open', 'close' or '' from the characters around a quote mark."""
-    before, after = string[:i][-1:], string[i + 1:][:1]
+    before, after = string[:i][-1:], string[i + 1 :][:1]
     opens = before in ("", " ", "(", "[", "“", '"') and after not in ("", " ") and after not in ",.;:!?)…”"
     closes = before not in ("", " ") and (after in ("", " ") or after in ",.;:!?)…”")
     return "" if opens == closes else "open" if opens else "close"
@@ -71,7 +73,7 @@ def _looks(string, i):
 
 def _pair(string, trust_context):
     """[(position, is_open)] when the marks of a block pair up, else None."""
-    marks = [i for i, c in enumerate(string) if c in "\"“”"]
+    marks = [i for i, c in enumerate(string) if c in '"“”']
     plan, depth = [], 0
     for n, i in enumerate(marks):
         c, look = string[i], _looks(string, i)
@@ -86,7 +88,7 @@ def _pair(string, trust_context):
         else:
             # A closing mark with nothing open: it opens when it looks so, or when
             # another closing mark still follows (viết.” Vì vậy ... thôi.”).
-            is_open = look == "open" or (i > 0 and [string[j] for j in marks[n + 1:n + 2]] == ["”"])
+            is_open = look == "open" or (i > 0 and [string[j] for j in marks[n + 1 : n + 2]] == ["”"])
         depth += 1 if is_open else -1
         if depth < 0:
             return None
@@ -120,7 +122,7 @@ def _quotes(text, counts):
             text.replace(i, i + 1, new)
             counts["ngoặc kép"] += 1
         now = str(text)
-        before, after = now[i - 1:i], now[i + 1:i + 2]
+        before, after = now[i - 1 : i], now[i + 1 : i + 2]
         if is_open:
             if after == " ":
                 text.replace(i + 1, i + 2, "")
@@ -147,8 +149,11 @@ def fix_block(block, counts) -> bool:
     kept = [m.span() for m in KEEP.finditer(str(text))]
     for m in reversed(list(SENTENCE_GLUE.finditer(str(text)))):
         around = str(text)
-        if around[m.start() - 1].islower() and around[m.end()].isupper() \
-                and not any(a <= m.start() < b for a, b in kept):
+        if (
+            around[m.start() - 1].islower()
+            and around[m.end()].isupper()
+            and not any(a <= m.start() < b for a, b in kept)
+        ):
             text.replace(m.end(), m.end(), " ")
             counts["thiếu khoảng trắng sau dấu câu"] += 1
     for m in re.finditer(r"(?<=\w)'(?=\w)", str(text)):

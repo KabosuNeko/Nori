@@ -1,4 +1,5 @@
 """Chapter HTML to tokens and back."""
+
 import unittest
 
 from bs4 import BeautifulSoup
@@ -20,13 +21,16 @@ class TestInlineStyles(unittest.TestCase):
         changed, out = self.run_on(
             '<p><span style=" font-size: 1em;">I paid for </span><span style=" font-style: italic; font-size: 1em;">it'
             '</span><span style="font-size: 1em;">.</span></p><p><span style="font-weight: 700">Hi <span style="font-style:'
-            'oblique">you</span></span></p>')
+            'oblique">you</span></span></p>'
+        )
         self.assertEqual(changed, 1)
         self.assertIn("<p>I paid for <i>it</i>.</p><p><b>Hi <i>you</i></b></p>", out)
 
     def test_drop_cap_joins_its_word_and_meaningful_spans_stay(self):
-        _, out = self.run_on('<p><span style="font-weight: bold; font-size: 2.4em">L</span><span style="font-size: .8em">'
-                             'IFE</span> <span class="x" style="font-style: italic">a</span></p>')
+        _, out = self.run_on(
+            '<p><span style="font-weight: bold; font-size: 2.4em">L</span><span style="font-size: .8em">'
+            'IFE</span> <span class="x" style="font-style: italic">a</span></p>'
+        )
         self.assertIn('<p>LIFE <span class="x"><i>a</i></span></p>', out)
 
     def test_page_without_inline_styles_is_untouched(self):
@@ -95,10 +99,9 @@ class TestChunking(unittest.TestCase):
             self.assertLessEqual(sum(len(b.get_text(" ", strip=False)) for b in c), 800)
 
     def test_chunks_respect_max_words(self):
-        soup = BeautifulSoup(
-            "<p>" + "word " * 1000 + "</p><p>" + "word " * 1000 + "</p>", "html.parser")
+        soup = BeautifulSoup("<p>" + "word " * 1000 + "</p><p>" + "word " * 1000 + "</p>", "html.parser")
         blocks = list(markup.iter_blocks(soup))
-        chunks = markup.build_chunks(blocks, 10 ** 6, 1500)
+        chunks = markup.build_chunks(blocks, 10**6, 1500)
         self.assertEqual(len(chunks), 2)
 
     def testcount_words_cjk(self):
@@ -115,9 +118,8 @@ class TestChunking(unittest.TestCase):
 
     def test_full_chunk_flushes_before_empty_inline_text(self):
         soup = BeautifulSoup("<p>a b c d e<i></i>f</p>", "html.parser")
-        chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 10 ** 6, 5, soup)
-        words = [markup.count_words(" ".join(b.get_text(" ", strip=False) for b in c))
-                 for c in chunks]
+        chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 10**6, 5, soup)
+        words = [markup.count_words(" ".join(b.get_text(" ", strip=False) for b in c)) for c in chunks]
         self.assertTrue(all(w <= 5 for w in words), words)
         self.assertEqual(sum(words), 6)
 
@@ -126,9 +128,8 @@ class TestChunking(unittest.TestCase):
         sent whole (a 7000-word <p> used to become a single 7000-word chunk)."""
         soup = BeautifulSoup("<p>" + "word " * 7000 + "</p>", "html.parser")
         blocks = list(markup.iter_blocks(soup))
-        chunks = markup.build_chunks(blocks, 10 ** 6, 2500, soup)
-        words = [sum(markup.count_words(b.get_text(" ", strip=False)) for b in c)
-                 for c in chunks]
+        chunks = markup.build_chunks(blocks, 10**6, 2500, soup)
+        words = [sum(markup.count_words(b.get_text(" ", strip=False)) for b in c) for c in chunks]
         self.assertEqual(len(chunks), 3)
         self.assertTrue(all(w <= 2500 for w in words), words)
         # parts are spliced into the soup so translated content survives
@@ -137,17 +138,18 @@ class TestChunking(unittest.TestCase):
     def test_oversized_block_after_a_short_one_is_split(self):
         """An open chunk must not let the next oversized paragraph through whole."""
         long_text = " ".join(f"Line {i} ends here." for i in range(100))
-        html = (f'<body><p id="a">First words.</p><p id="b">{long_text}</p>'
-                '<p id="c">Last words.</p></body>')
+        html = f'<body><p id="a">First words.</p><p id="b">{long_text}</p><p id="c">Last words.</p></body>'
 
         def norm(text):
             return " ".join(text.split())
 
-        for size, words in ((300, 0), (10 ** 6, 50)):
+        for size, words in ((300, 0), (10**6, 50)):
             with self.subTest(chunk_size=size, chunk_words=words):
                 soup = BeautifulSoup(html, "html.parser")
-                texts = [" ".join(b.get_text(" ", strip=False) for b in c) for c in
-                         markup.build_chunks(list(markup.iter_blocks(soup)), size, words, soup)]
+                texts = [
+                    " ".join(b.get_text(" ", strip=False) for b in c)
+                    for c in markup.build_chunks(list(markup.iter_blocks(soup)), size, words, soup)
+                ]
                 self.assertLessEqual(max(map(len, texts)), size)
                 if words:
                     self.assertLessEqual(max(map(markup.count_words, texts)), words)
@@ -158,9 +160,8 @@ class TestChunking(unittest.TestCase):
         the parts keep the italic formatting."""
         soup = BeautifulSoup("<p><i>" + "word " * 3000 + "</i></p>", "html.parser")
         blocks = list(markup.iter_blocks(soup))
-        chunks = markup.build_chunks(blocks, 10 ** 6, 2500, soup)
-        words = [sum(markup.count_words(b.get_text(" ", strip=False)) for b in c)
-                 for c in chunks]
+        chunks = markup.build_chunks(blocks, 10**6, 2500, soup)
+        words = [sum(markup.count_words(b.get_text(" ", strip=False)) for b in c) for c in chunks]
         self.assertEqual(len(chunks), 2)
         self.assertTrue(all(w <= 2500 for w in words), words)
         self.assertTrue(all(b.find("i") is not None for c in chunks for b in c))
@@ -171,8 +172,7 @@ class TestChunking(unittest.TestCase):
         sent = ("a " * 49 + "Stop. ") * 60  # 60 sentences x 50 words = 3000
         soup = BeautifulSoup("<p>" + sent + "</p>", "html.parser")
         chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 16000, 2500, soup)
-        texts = [" ".join(b.get_text(" ", strip=False) for b in c).rstrip()
-                 for c in chunks]
+        texts = [" ".join(b.get_text(" ", strip=False) for b in c).rstrip() for c in chunks]
         self.assertEqual(len(chunks), 2)
         for t in texts:
             self.assertTrue(t.endswith("Stop."), t[-30:])
@@ -181,16 +181,17 @@ class TestChunking(unittest.TestCase):
 
 class TestDivFallbackBlocks(unittest.TestCase):
     def test_text_only_leaf_divs_yield(self):
-        html = ("<div><p>Para</p></div>"
-                "<div>Bare paragraph</div>"
-                "<div><div>Nested bare</div></div>")
+        html = "<div><p>Para</p></div><div>Bare paragraph</div><div><div>Nested bare</div></div>"
         blocks = list(markup.iter_blocks(BeautifulSoup(html, "html.parser")))
         got = [(b.name, b.get_text(" ", strip=True)) for b in blocks]
-        self.assertEqual(got, [
-            ("p", "Para"),
-            ("div", "Bare paragraph"),
-            ("div", "Nested bare"),
-        ])
+        self.assertEqual(
+            got,
+            [
+                ("p", "Para"),
+                ("div", "Bare paragraph"),
+                ("div", "Nested bare"),
+            ],
+        )
 
     def test_container_never_double_yields(self):
         soup = BeautifulSoup("<div><p>Only para</p></div>", "html.parser")
@@ -220,8 +221,8 @@ class TestNestedBlockDedup(unittest.TestCase):
         """<blockquote><p>x</p></blockquote> must send x once (the inner p), not
         twice (wrapper + inner): a nested paragraph used to be paid for twice."""
         soup = BeautifulSoup(
-            "<blockquote><p>One.</p><p>Two.</p></blockquote>"
-            "<ul><li><p>Three.</p></li></ul>", "html.parser")
+            "<blockquote><p>One.</p><p>Two.</p></blockquote><ul><li><p>Three.</p></li></ul>", "html.parser"
+        )
         got = [(b.name, b.get_text(" ", strip=True)) for b in markup.iter_blocks(soup)]
         self.assertEqual(got, [("p", "One."), ("p", "Two."), ("p", "Three.")])
 
@@ -235,8 +236,7 @@ class TestNestedBlockDedup(unittest.TestCase):
     def test_nested_tag_survives_the_rewrite(self):
         """The inner p must still exist after the in-place rewrite, otherwise
         paragraph breaks inside a blockquote get flattened."""
-        soup = BeautifulSoup("<blockquote><p>One.</p><p>Two.</p></blockquote>",
-                             "html.parser")
+        soup = BeautifulSoup("<blockquote><p>One.</p><p>Two.</p></blockquote>", "html.parser")
         for block in markup.iter_blocks(soup):
             for child in list(block.contents):
                 child.extract()
@@ -247,14 +247,14 @@ class TestNestedBlockDedup(unittest.TestCase):
         soup = BeautifulSoup(
             '<ol><li><a href="p1">Part 1</a><ol><li><a href="c1">Ch 1</a></li></ol></li>'
             "<li><b>Note</b><p>desc</p></li><li><a href='i'><img src='i'/></a><p>x</p></li></ol>",
-            "html.parser")
-        self.assertEqual([b.get_text() for b in markup.iter_blocks(soup)],
-                         ["Part 1", "Ch 1", "Note", "desc", "x"])
+            "html.parser",
+        )
+        self.assertEqual([b.get_text() for b in markup.iter_blocks(soup)], ["Part 1", "Ch 1", "Note", "desc", "x"])
 
 
 class TestInlineNesting(unittest.TestCase):
     def test_ruby_nesting_roundtrip(self):
-        src = '<ruby>確<rt>たし</rt></ruby>です'
+        src = "<ruby>確<rt>たし</rt></ruby>です"
         text, okp = markup.protect_inline(src)
         self.assertTrue(okp)
         self.assertIn("[[ruby]]", text)
@@ -300,14 +300,14 @@ class TestOpaquePlaceholders(unittest.TestCase):
 
     def test_atomic_tags_become_placeholders(self):
         text, _ = self._rewrite('Line one<br/>Line two <img src="ill1.jpg" alt="art"/>', "x")
-        self.assertEqual(text, 'Line one[[#0 br]]Line two [[#1 img]]')
+        self.assertEqual(text, "Line one[[#0 br]]Line two [[#1 img]]")
 
     def test_original_node_restored_verbatim(self):
         _text, block = self._rewrite('<img src="ill1.jpg" alt="art" data-x="1"/>', "[VI] [[#0 img]]")
         img = block.find("img")
         self.assertEqual(img["src"], "ill1.jpg")
         self.assertEqual(img["alt"], "art")
-        self.assertEqual(img["data-x"], "1")     # not dropped by sanitizing
+        self.assertEqual(img["data-x"], "1")  # not dropped by sanitizing
 
     def test_br_keeps_the_two_lines(self):
         _text, block = self._rewrite("Line one<br/>Line two", "[VI] Line one [[#0 br]] Line two")
@@ -325,22 +325,22 @@ class TestOpaquePlaceholders(unittest.TestCase):
 
     def test_inline_token_across_a_placeholder_survives(self):
         """<i>a <img/> b</i> must stay italic, with the image still inside."""
-        _text, block = self._rewrite('<i>a <img src="i.png"/> b</i>',
-                                     "[[i]][VI] a [[#0 img]] b[[/i]]")
+        _text, block = self._rewrite('<i>a <img src="i.png"/> b</i>', "[[i]][VI] a [[#0 img]] b[[/i]]")
         italic = block.find("i")
         self.assertIsNotNone(italic)
         self.assertEqual(len(italic.find_all("img")), 1)
 
     def test_placeholder_keeps_its_place_before_inline_siblings(self):
         inner = 'A<br/>B <i>c</i> D<img src="i.png"/><b>e</b>'
-        for translated in ("A[[#0 br]]B [[i]]c[[/i]] D[[#1 img]][[b]]e[[/b]]",
-                           "[[b]]x[[#0 br]]y [[i]]z[[/i]] w[[/b]] [[#1 img]]"):
+        for translated in (
+            "A[[#0 br]]B [[i]]c[[/i]] D[[#1 img]][[b]]e[[/b]]",
+            "[[b]]x[[#0 br]]y [[i]]z[[/i]] w[[/b]] [[#1 img]]",
+        ):
             _text, block = self._rewrite(inner, translated)
             self.assertEqual(markup.protect_inline(block.decode_contents())[0], translated)
 
     def test_svg_keeps_its_geometry(self):
-        _text, block = self._rewrite('<svg viewBox="0 0 10 10"><circle r="4"/></svg>',
-                                     "[[#0 svg]]")
+        _text, block = self._rewrite('<svg viewBox="0 0 10 10"><circle r="4"/></svg>', "[[#0 svg]]")
         svg = block.find("svg")
         self.assertEqual(svg["viewbox"], "0 0 10 10")
         self.assertEqual(len(svg.find_all("circle")), 1)
@@ -360,14 +360,16 @@ class TestBlockTagCoverage(unittest.TestCase):
         blocks, that text is never sent and stays in the source language."""
         soup = BeautifulSoup(
             "<table><caption>Stats</caption><tr><th>Name</th><td>1</td></tr></table>"
-            "<details><summary>More</summary><p>Body</p></details>", "html.parser")
+            "<details><summary>More</summary><p>Body</p></details>",
+            "html.parser",
+        )
         got = [b.get_text(" ", strip=True) for b in markup.iter_blocks(soup)]
         self.assertEqual(got, ["Stats", "Name", "1", "More", "Body"])
 
 
 class TestStripFurigana(unittest.TestCase):
     def test_strip_furigana_html(self):
-        html = '<p><ruby>漢字<rt>かんじ</rt><rp>(</rp></ruby>と<ruby>文<rt>ふみ</rt></ruby>字</p>'
+        html = "<p><ruby>漢字<rt>かんじ</rt><rp>(</rp></ruby>と<ruby>文<rt>ふみ</rt></ruby>字</p>"
         soup = BeautifulSoup(html, "html.parser")
         markup.strip_furigana(soup)
         self.assertNotIn("かんじ", str(soup))
@@ -379,7 +381,7 @@ class TestSceneBreaks(unittest.TestCase):
     def test_a_chunk_ends_at_a_scene_break(self):
         for divider, first in (("<hr/>", 1), ("<p>* * *</p>", 2)):
             soup = BeautifulSoup(f"<p>{'word ' * 20}</p>{divider}<p>{'other ' * 20}</p>", "html.parser")
-            chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 10 ** 6, 0, soup)
+            chunks = markup.build_chunks(list(markup.iter_blocks(soup)), 10**6, 0, soup)
             self.assertEqual([len(chunk) for chunk in chunks], [first, 1])
             self.assertIn("other", chunks[1][0].get_text())
 
@@ -392,13 +394,16 @@ class TestMarkupSurvives(BookCase):
         return markup.restore_svg_case(html, job.source("c1"))
 
     def test_link_targets_and_note_links_survive(self):
-        out = self.translate('<p>One<sup id="n1">1</sup> <span id="m">two</span> '
-                             '<a epub:type="noteref" href="#n1">3</a></p>')
+        out = self.translate(
+            '<p>One<sup id="n1">1</sup> <span id="m">two</span> <a epub:type="noteref" href="#n1">3</a></p>'
+        )
         for kept in ('<sup id="n1">', '<span id="m">', 'epub:type="noteref"'):
             self.assertIn(kept, out)
 
     def test_link_targets_on_tags_that_are_dropped_survive(self):
-        out = self.translate('<ul><li>Label <p id="p1">one</p></li></ul><p><font id="f1">two</font> <a name="n">x</a></p>')
+        out = self.translate(
+            '<ul><li>Label <p id="p1">one</p></li></ul><p><font id="f1">two</font> <a name="n">x</a></p>'
+        )
         for kept in ('id="p1"', 'id="f1"', 'name="n"'):
             self.assertIn(kept, out)
 

@@ -1,4 +1,5 @@
 """Đóng gói work/ thành formatted.epub rồi chạy trọn vòng kiểm tra trên chính file đó."""
+
 from __future__ import annotations
 
 import argparse
@@ -43,8 +44,21 @@ def shoot(book: Path, page: str, out: Path) -> bool:
         source = source.with_name("_shot_" + source.name)
         source.write_text(text.replace("</head>", hide, 1), encoding="utf-8")
     with tempfile.TemporaryDirectory() as profile:
-        subprocess.run(["firefox", "--headless", "--no-remote", "--profile", profile, f"--window-size={SCREEN}",
-                        "--screenshot", str(out), source.as_uri()], capture_output=True, timeout=120)
+        subprocess.run(
+            [
+                "firefox",
+                "--headless",
+                "--no-remote",
+                "--profile",
+                profile,
+                f"--window-size={SCREEN}",
+                "--screenshot",
+                str(out),
+                source.as_uri(),
+            ],
+            capture_output=True,
+            timeout=120,
+        )
     if out.is_file() and shutil.which("magick"):
         subprocess.run(["magick", str(out), "-colorspace", "Gray", str(out)], check=True)
     return out.is_file()
@@ -67,8 +81,9 @@ def normalized_source(before: Path, out: Path) -> None:
 def layout_problems(path: Path) -> list:
     """Layout rules a script can count; the rest needs eyes."""
     book = read_epub(path)
-    pages = {n: BeautifulSoup(book["entries"][n], "html.parser") for n in book["entries"]
-             if n.lower().endswith(HTML_ENDINGS)}
+    pages = {
+        n: BeautifulSoup(book["entries"][n], "html.parser") for n in book["entries"] if n.lower().endswith(HTML_ENDINGS)
+    }
     toc = " ".join(" ".join(nav.get_text().split()) for soup in pages.values() for nav in soup.find_all("nav"))
     problems = []
     for name in book["spine"]:
@@ -93,20 +108,36 @@ def touches_right_edge(shot: Path) -> bool:
     """Ink in the last 4 px, inside the page margin: overflow, or a full-width picture."""
     if not shutil.which("magick"):
         return False
-    crop = subprocess.run(["magick", str(shot), "-gravity", "East", "-crop", "4x0+0+0", "+repage",
-                           "-format", "%[fx:minima]", "info:"], capture_output=True, text=True, check=True)
+    crop = subprocess.run(
+        ["magick", str(shot), "-gravity", "East", "-crop", "4x0+0+0", "+repage", "-format", "%[fx:minima]", "info:"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     return float(crop.stdout) < 0.5
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nori pack", description=__doc__)
     parser.add_argument("folder", type=Path, help="books/<tên>, có source.epub, source.sha256 và work/")
-    parser.add_argument("pages", nargs="*", metavar="trang", help="trang cần chụp, tính từ work/, ví dụ OEBPS/ch003.xhtml; "
-                        "thêm @40 để bỏ qua 40 phần tử đầu và chụp giữa hoặc cuối chương")
-    parser.add_argument("--punctuation-fixed", action="store_true", help="work/ đã qua lệnh punctuation: so chữ bỏ qua "
-                        "dấu câu, rồi so chính xác với bản gốc sau khi chỉ chạy punctuation")
-    parser.add_argument("--accept-layout", action="store_true",
-                        help="đã xem và giải thích được mọi chỗ bố cục được liệt kê ở lần chạy trước")
+    parser.add_argument(
+        "pages",
+        nargs="*",
+        metavar="trang",
+        help="trang cần chụp, tính từ work/, ví dụ OEBPS/ch003.xhtml; "
+        "thêm @40 để bỏ qua 40 phần tử đầu và chụp giữa hoặc cuối chương",
+    )
+    parser.add_argument(
+        "--punctuation-fixed",
+        action="store_true",
+        help="work/ đã qua lệnh punctuation: so chữ bỏ qua "
+        "dấu câu, rồi so chính xác với bản gốc sau khi chỉ chạy punctuation",
+    )
+    parser.add_argument(
+        "--accept-layout",
+        action="store_true",
+        help="đã xem và giải thích được mọi chỗ bố cục được liệt kê ở lần chạy trước",
+    )
     args = parser.parse_intermixed_args(argv)  # flags may stand before the pages
     folder, pages = args.folder.resolve(), args.pages
     before, after, shots = folder / "source.epub", folder / "formatted.epub", folder / "screenshots"
@@ -136,8 +167,13 @@ def main(argv=None) -> int:
     except (ValueError, ET.ParseError) as e:
         layout = [f"không đọc được formatted.epub: {e}"]
     print("\n".join(layout))
-    status["Bố cục"] = "ĐẠT" if not layout else f"ĐẠT, {len(layout)} chỗ đã giải thích" if args.accept_layout \
+    status["Bố cục"] = (
+        "ĐẠT"
+        if not layout
+        else f"ĐẠT, {len(layout)} chỗ đã giải thích"
+        if args.accept_layout
         else f"CẦN SỬA, hoặc giải thích được rồi thêm --accept-layout, {len(layout)} chỗ ở trên"
+    )
 
     if shutil.which("epubcheck"):
         check = subprocess.run(["epubcheck", str(after)], capture_output=True, text=True)
@@ -163,8 +199,10 @@ def main(argv=None) -> int:
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             with zipfile.ZipFile(after) as z:
                 z.extractall(tmp)
-            done = [shoot(Path(tmp), page, shots / f"{i:02}-{Path(page).name.replace('@', '-')}.png")
-                    for i, page in enumerate(pages, 1)]
+            done = [
+                shoot(Path(tmp), page, shots / f"{i:02}-{Path(page).name.replace('@', '-')}.png")
+                for i, page in enumerate(pages, 1)
+            ]
         status["Chụp trang"] = "ĐẠT" if all(done) else "CHƯA ĐẠT"
     else:
         status["Chụp trang"] = "CHƯA CHỤP"

@@ -1,4 +1,5 @@
 """Every command reports a file it cannot use the same way: one line, code 1, no traceback."""
+
 import os
 import subprocess
 import sys
@@ -49,12 +50,13 @@ class TestFileErrors(BookCase):
                 z.writestr(name, data)
             at = z.getinfo("OEBPS/chap1.xhtml").header_offset
         data = bytearray(self.source.read_bytes())
-        data[at + 60:at + 160] = b"\xff" * 100
+        data[at + 60 : at + 160] = b"\xff" * 100
         self.source.write_bytes(data)
 
     def test_missing_and_damaged_books(self):
         def not_a_zip():
             self.source.write_bytes(b"khong phai zip")
+
         for prepare in (lambda: None, not_a_zip, self.cut_zip):
             prepare()
             for argv in self.commands():
@@ -65,8 +67,11 @@ class TestFileErrors(BookCase):
         (self.dir / "c.html").write_text("<p>“Tôi”</p>", encoding="utf-8")
         (self.dir / "work").mkdir()
         (self.dir / "work" / "a.xhtml").write_bytes("<p>é</p>".encode("latin-1"))
-        for argv in (("pronouns", self.dir / "c.html", self.dir / "khong-co.tsv"), ("punctuation", self.dir / "work"),
-                     ("repair", self.dir / "khong-co.epub")):
+        for argv in (
+            ("pronouns", self.dir / "c.html", self.dir / "khong-co.tsv"),
+            ("punctuation", self.dir / "work"),
+            ("repair", self.dir / "khong-co.epub"),
+        ):
             with self.subTest(argv[0]):
                 self.assert_reported(*argv)
 
@@ -97,8 +102,11 @@ class TestFileErrors(BookCase):
             self.nori("status", self.folder)
 
     def test_the_real_command(self):
-        done = subprocess.run([sys.executable, "-m", "nori", "trial", self.source, "1", self.dir / "t.epub"],
-                              capture_output=True, text=True)
+        done = subprocess.run(
+            [sys.executable, "-m", "nori", "trial", self.source, "1", self.dir / "t.epub"],
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual((done.returncode, done.stderr.count("\n")), (1, 1), done.stderr)
 
 

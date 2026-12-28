@@ -6,6 +6,7 @@
 
 Không ghi đè file đã có. Cần cài thêm: uv sync --extra pdf
 """
+
 import argparse
 import collections
 import html
@@ -38,15 +39,28 @@ def list_pdfs(directory: str) -> list:
 
 
 _GENERIC_SERIES_LABELS = {
-    "hồi", "chương", "phần", "kết", "tập", "quyển",
-    "chapter", "chap", "part", "volume", "vol", "book",
+    "hồi",
+    "chương",
+    "phần",
+    "kết",
+    "tập",
+    "quyển",
+    "chapter",
+    "chap",
+    "part",
+    "volume",
+    "vol",
+    "book",
 }
 
 
 def _valid_series_label(label: str) -> bool:
-    return (len(label) >= 2 and not label.isdigit()
-            and label.casefold() not in _GENERIC_SERIES_LABELS
-            and bool(re.search(r"[^\W\d_]", label, re.UNICODE)))
+    return (
+        len(label) >= 2
+        and not label.isdigit()
+        and label.casefold() not in _GENERIC_SERIES_LABELS
+        and bool(re.search(r"[^\W\d_]", label, re.UNICODE))
+    )
 
 
 def common_suffix(names: list) -> str:
@@ -77,7 +91,7 @@ def _strip_series_label(text: str, label: str) -> str:
         if not head or not head[-1].isalnum():
             return head.strip(" _-–")
     if text.startswith(label):
-        tail = text[len(label):]
+        tail = text[len(label) :]
         if not tail or not tail[0].isalnum():
             return tail.strip(" _-–")
     return text
@@ -144,14 +158,14 @@ def strip_repeated_lines(pages: list) -> list:
     Only the first and last two lines of a page count. A short file needs just two
     pages to agree, and a short reply inside the pages would be lost.
     """
+
     def edge_rows(lines: list) -> set:
         rows = [i for i, ln in enumerate(lines) if ln.strip()]
         return set(rows[:2] + rows[-2:])
 
     split = [text.splitlines() for text in pages]
     edges = [edge_rows(lines) for lines in split]
-    counts = collections.Counter(
-        ln for lines, rows in zip(split, edges) for ln in {lines[i] for i in rows})
+    counts = collections.Counter(ln for lines, rows in zip(split, edges) for ln in {lines[i] for i in rows})
     threshold = max(2, int(len(pages) * 0.3))
     repeated = {line for line, n in counts.items() if n >= threshold}
     if not repeated:
@@ -173,8 +187,8 @@ def split_by_toc(toc: list, pages: list) -> list:
         return []
     starts.sort(key=lambda s: s[1])
     chapters = []
-    if any(pages[:starts[0][1]]):
-        chapters.append(("Mở đầu", pages[:starts[0][1]]))
+    if any(pages[: starts[0][1]]):
+        chapters.append(("Mở đầu", pages[: starts[0][1]]))
     for i, (name, start) in enumerate(starts):
         end = starts[i + 1][1] if i + 1 < len(starts) else len(pages)
         chapters.append((name, pages[start:end]))
@@ -278,10 +292,7 @@ def convert_single(pdf_path: str, out_path: str) -> None:
         chapters = split_by_toc(doc.get_toc(), pages)
     if not chapters:
         chunk = 20
-        chapters = [
-            (f"Phần {i // chunk + 1}", pages[i : i + chunk])
-            for i in range(0, len(pages), chunk)
-        ]
+        chapters = [(f"Phần {i // chunk + 1}", pages[i : i + chunk]) for i in range(0, len(pages), chunk)]
 
     build_epub(meta["title"], meta["author"], chapters, render_cover(pdf_path), out_path)
     print(f"Đã tạo: {out_path} ({len(chapters)} mục lục, {sum(1 for p in pages if p)} trang văn bản)")

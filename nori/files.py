@@ -1,4 +1,5 @@
 """File writes that survive a crash, shared by every command."""
+
 from __future__ import annotations
 
 import hashlib
@@ -18,8 +19,11 @@ FILE_ERRORS = (OSError, ValueError, ET.ParseError, zipfile.BadZipFile, zlib.erro
 def refuse_overwrite(out, *inputs) -> None:
     """ValueError when writing `out` would replace one of the inputs, whatever the path looks like."""
     for path in inputs:
-        same = os.path.samefile(out, path) if os.path.exists(out) and os.path.exists(path) \
+        same = (
+            os.path.samefile(out, path)
+            if os.path.exists(out) and os.path.exists(path)
             else os.path.realpath(out) == os.path.realpath(path)
+        )
         if same:
             raise ValueError(f"{out} sẽ ghi đè file đầu vào {path}; chọn tên khác")
 
@@ -67,7 +71,7 @@ def read_json(path, default=None):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return default
 
 

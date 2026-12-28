@@ -6,6 +6,7 @@ fixes.tsv: mỗi dòng `cụm cũ<TAB>cụm mới`, chép đúng từ file .html
 xuất hiện một lần. Chữ ngoài ngoặc kép, thẻ, hoặc từ không phải đại từ mà bị đổi thì báo lỗi
 và file giữ y nguyên, kể cả các dòng đúng.
 """
+
 import argparse
 import difflib
 import re
@@ -15,9 +16,11 @@ from nori.compare import BREAK, Flow, outline
 from nori.files import write_text
 
 # Words of pronouns and address terms; "Chủ nhân", "điện hạ", "chúng ta" count word by word.
-PRONOUNS = set("""tôi tao tớ mình ta mày mi ngươi cậu bạn anh chị em cô chú bác ông bà cháu con cha mẹ bố ba má
+PRONOUNS = set(
+    """tôi tao tớ mình ta mày mi ngươi cậu bạn anh chị em cô chú bác ông bà cháu con cha mẹ bố ba má
     thầy nó hắn y gã ả nàng chàng người ngài quý vị chúng bọn tụi các chủ nhân điện hạ bệ đại tiểu thư trai gái
-    dì cậu mợ thím dượng cụ thần thiếp trẫm khanh huynh đệ tỷ muội tui""".split())
+    dì cậu mợ thím dượng cụ thần thiếp trẫm khanh huynh đệ tỷ muội tui""".split()
+)
 CLOSING = {"“": "”", "„": "“”", '"': '"', "«": "»", "「": "」", "『": "』"}
 OPENING = re.compile(f"[{''.join(CLOSING)}]")
 
@@ -57,7 +60,11 @@ def _runs_on(blocks: list, mark: str) -> bool:
     """
     for text in blocks:
         if near := re.search(f"[{mark}{CLOSING[mark]}]", text):
-            return near[0] != mark if mark != '"' else bool(text[:near.start()].strip()) and not text[near.start() - 1].isspace()
+            return (
+                near[0] != mark
+                if mark != '"'
+                else bool(text[: near.start()].strip()) and not text[near.start() - 1].isspace()
+            )
     return False
 
 
@@ -110,8 +117,9 @@ def main(argv=None) -> int:
         old, tab, new = line.partition("\t")
         found = html.count(old) if old and tab else 0
         if found != 1:
-            errors.append(f"dòng {number}: " + (f"có {found} chỗ giống nhau, chép dài hơn" if found
-                                                else "không tìm thấy cụm cũ"))
+            errors.append(
+                f"dòng {number}: " + (f"có {found} chỗ giống nhau, chép dài hơn" if found else "không tìm thấy cụm cũ")
+            )
             continue
         changed = html.replace(old, new)
         reason = problem(html, changed)

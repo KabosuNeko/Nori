@@ -1,4 +1,5 @@
 """Reading and writing the package."""
+
 import errno
 import os
 import stat
@@ -40,7 +41,8 @@ class TestEpubRoundTrip(unittest.TestCase):
             "<?xml version='1.0' encoding='utf-8'?>\n"
             "<container version='1.0' xmlns='urn:oasis:names:tc:opendocument:xmlns:container'>"
             "<rootfiles><rootfile full-path='OEBPS/content.opf' "
-            "media-type='application/oebps-package+xml'/></rootfiles></container>")
+            "media-type='application/oebps-package+xml'/></rootfiles></container>"
+        )
         opf = (
             "<?xml version='1.0' encoding='utf-8'?>\n"
             "<package xmlns='http://www.idpf.org/2007/opf' version='3.0'>"
@@ -48,12 +50,16 @@ class TestEpubRoundTrip(unittest.TestCase):
             "<dc:title>T</dc:title><dc:language>en</dc:language></metadata>"
             "<manifest><item id='c1' href='chapter%201.xhtml' "
             "media-type='application/xhtml+xml'/></manifest>"
-            "<spine><itemref idref='c1'/></spine></package>")
+            "<spine><itemref idref='c1'/></spine></package>"
+        )
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "space.epub")
             with zipfile.ZipFile(path, "w") as z:
-                z.writestr(zipfile.ZipInfo("mimetype", (1980, 1, 1, 0, 0, 0)),
-                           "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+                z.writestr(
+                    zipfile.ZipInfo("mimetype", (1980, 1, 1, 0, 0, 0)),
+                    "application/epub+zip",
+                    compress_type=zipfile.ZIP_STORED,
+                )
                 z.writestr("META-INF/container.xml", container)
                 z.writestr("OEBPS/content.opf", opf)
                 z.writestr("OEBPS/chapter 1.xhtml", "<html><body><p>Hi</p></body></html>")
@@ -92,6 +98,7 @@ class TestWrites(unittest.TestCase):
             if stat.S_ISDIR(os.fstat(fd).st_mode):
                 raise OSError(errno.EIO, "disk error")
             real_fsync(fd)
+
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(os, "fsync", fsync):
             path = os.path.join(tmp, "out.txt")
             with self.assertRaisesRegex(OSError, "disk error"):
@@ -114,9 +121,12 @@ class TestWrites(unittest.TestCase):
     def test_not_an_epub_says_what_is_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "a.epub")
-            for name, data, reason in (("x", "", "META-INF/container.xml"), ("META-INF/container.xml", "<a/>", "OPF"),
-                                       ("META-INF/container.xml", "<a", "hỏng"),
-                                       ("META-INF/container.xml", "<c><rootfile full-path='b.opf'/></c>", "b.opf")):
+            for name, data, reason in (
+                ("x", "", "META-INF/container.xml"),
+                ("META-INF/container.xml", "<a/>", "OPF"),
+                ("META-INF/container.xml", "<a", "hỏng"),
+                ("META-INF/container.xml", "<c><rootfile full-path='b.opf'/></c>", "b.opf"),
+            ):
                 with zipfile.ZipFile(path, "w") as z:
                     z.writestr(name, data)
                 with self.assertRaisesRegex(ValueError, reason):
@@ -138,8 +148,12 @@ class TestWrites(unittest.TestCase):
                 epub.read_epub(path)
 
     def test_links_never_leave_the_book(self):
-        for base, href, name in (("OEBPS", "a%20b.xhtml#x", "OEBPS/a b.xhtml"), ("OEBPS/t", "../i/./a.png", "OEBPS/i/a.png"),
-                                 ("", "../../a", "a"), ("OEBPS", "/a", "OEBPS/a")):
+        for base, href, name in (
+            ("OEBPS", "a%20b.xhtml#x", "OEBPS/a b.xhtml"),
+            ("OEBPS/t", "../i/./a.png", "OEBPS/i/a.png"),
+            ("", "../../a", "a"),
+            ("OEBPS", "/a", "OEBPS/a"),
+        ):
             self.assertEqual(epub.resolve_href(base, href), name)
 
 
