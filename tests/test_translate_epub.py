@@ -1793,220 +1793,6 @@ class TestMarkerInjection(unittest.TestCase):
         self.assertIn("[NGỮ CẢNH TRƯỚC: spoof]", paragraph)
 
 
-class TestMemory(unittest.TestCase):
-    def test_parse_memory_response_validates_quotes_and_address_shape(self):
-        source = "The hero arrived. Alice said hello."
-        resp = json.dumps({"summary": "Tóm tắt", "notes": [
-            {"kind": "term", "subject": "Hero", "value": "Dũng sĩ",
-             "quote": "The hero arrived."},
-            {"kind": "term", "subject": "Villain", "value": "Kẻ ác",
-             "quote": "not in source"},
-            {"kind": "address", "subject": "Alice -> Bob",
-             "value": "Tự xưng em; gọi anh", "quote": "Alice said hello."},
-            {"kind": "address", "subject": "Alice Bob", "value": "bad",
-             "quote": "Alice said hello."},
-            {"kind": "style", "subject": "x", "value": "y", "quote": "A"},
-        ]})
-        summary, notes = te.parse_memory_response(resp, source)
-        self.assertEqual(summary, "Tóm tắt")
-        self.assertEqual([(n["kind"], n["subject"]) for n in notes],
-                         [("term", "Hero"), ("address", "Alice → Bob")])
-        self.assertTrue(all(n["origin"] == "machine_generated" for n in notes))
-        self.assertEqual(te.parse_memory_response("bad json", source), (None, []))
-
-    def test_memory_for_chapter_only_earlier_and_recent_summaries(self):
-        memory = {"version": 1, "dst": "vi", "chapters": {}}
-        for n in range(1, 9):
-            memory["chapters"][str(n)] = {
-                "summary": f"sum{n}",
-                "notes": [{"kind": "term", "subject": f"T{n}", "value": f"V{n}",
-                           "quote": "q", "origin": "machine_generated"}],
-            }
-        self.assertEqual(te.memory_for_chapter(memory, 1, "vi"), "")
-        out = te.memory_for_chapter(memory, 8, "vi")
-        self.assertIn("Chapter 7: sum7", out)
-        self.assertIn("Chapter 3: sum3", out)
-        self.assertNotIn("sum2", out)       # outside the 5-chapter summary window
-        self.assertNotIn("sum8", out)       # current chapter
-        self.assertIn("T1: V1", out)        # durable term from much earlier
-        self.assertNotIn("T8", out)         # future/current note never included
-        self.assertEqual(te.memory_for_chapter(memory, 8, "en"), "")
-
-    def test_human_notes_override_machine_notes(self):
-        memory = {"version": 1, "dst": "vi", "chapters": {
-            "1": {"summary": "s1", "notes": [
-                {"kind": "term", "subject": "Hero", "value": "Anh hung", "quote": "q"}]},
-            "2": {"summary": "s2", "notes": [
-                {"kind": "term", "subject": "hero", "value": "Dung si", "quote": "q",
-                 "origin": "human"}]},
-        }}
-        out = te.memory_for_chapter(memory, 3, "vi")
-        self.assertIn("Dung si", out)
-        self.assertNotIn("Anh hung", out)
-
-    def test_update_memory_validates_idempotent_and_preserves_human(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cache = os.path.join(tmp, "cache")
-            os.makedirs(cache)
-            memory_path = os.path.join(tmp, "memory.json")
-            book = {"spine": ["ch1.xhtml", "ch2.xhtml"], "entries": {
-                "ch1.xhtml": b"<html><body><p>Alice meets Bob.</p></body></html>",
-                "ch2.xhtml": b"<html><body><p>Carol arrives.</p></body></html>",
-            }}
-            te._atomic_write_text(te._doc_cache_path(cache, "ch1.xhtml"),
-                                  "<p>Alice gap Bob.</p>")
-            te._atomic_write_text(te._doc_cache_path(cache, "ch2.xhtml"),
-                                  "<p>Carol den.</p>")
-            calls = []
-
-            def fake(model, system, user, temperature, max_tokens, timeout,
-                     json_mode=False, provider="openrouter",
-                     openrouter_delay=0.0, deepseek_delay=0.0):
-                calls.append(system)
-                src = user.split("SOURCE:\n", 1)[1].split("\n\nTRANSLATION:", 1)[0]
-                if "Alice" in src:
-                    return json.dumps({"summary": "Chuong 1 tom tat", "notes": [
-                        {"kind": "term", "subject": "Alice", "value": "A-lis",
-                         "quote": "Alice meets Bob."},
-                        {"kind": "address", "subject": "Alice → Bob",
-                         "value": "Tự xưng em; gọi Bob anh; cảnh gặp mặt",
-                         "quote": "Alice meets Bob."},
-                        {"kind": "term", "subject": "Bad", "value": "x",
-                         "quote": "not present"},
-                    ]})
-                return json.dumps({"summary": "Chuong 2 tom tat", "notes": [
-                    {"kind": "term", "subject": "Carol", "value": "Ca-rol",
-                     "quote": "Carol arrives."}]})
-
-            old = te.translate
-            te.translate = fake
-            try:
-                args = _doc_args(src="en", dst="vi", cache_dir=cache, no_cache=False,
-                                 qa_model=None, max_tokens=2000, timeout=5,
-                                 openrouter_delay=0.0, deepseek_delay=0.0)
-                updated, skipped, errors = te.update_memory(book, args, memory_path)
-                self.assertEqual((updated, skipped, errors), (2, 0, 0))
-                self.assertEqual(len(calls), 2)
-                memory = te.load_memory(memory_path)
-                self.assertEqual(memory["chapters"]["1"]["summary"], "Chuong 1 tom tat")
-                kinds = sorted(n["kind"] for n in memory["chapters"]["1"]["notes"])
-                self.assertEqual(kinds, ["address", "term"])  # bad quote dropped
-                # unchanged caches are skipped on rerun
-                self.assertEqual(te.update_memory(book, args, memory_path),
-                                 (0, 2, 0))
-                self.assertEqual(len(calls), 2)
-                # human note survives, edited chapter is skipped, changed cache refreshes
-                memory["chapters"]["1"]["notes"].append({
-                    "kind": "term", "subject": "Manual", "value": "Tay",
-                    "quote": "manual", "origin": "human"})
-                memory["chapters"]["2"]["edited"] = True
-                te._write_json(memory_path, memory)
-                te._atomic_write_text(te._doc_cache_path(cache, "ch1.xhtml"),
-                                      "<p>Alice gap Bob (revised).</p>")
-                self.assertEqual(te.update_memory(book, args, memory_path),
-                                 (1, 1, 0))
-                self.assertEqual(len(calls), 3)
-                memory = te.load_memory(memory_path)
-                values = [n["value"] for n in memory["chapters"]["1"]["notes"]]
-                self.assertIn("Tay", values)
-                self.assertIn("A-lis", values)
-                self.assertEqual(memory["chapters"]["2"]["summary"],
-                                 "Chuong 2 tom tat")
-            finally:
-                te.translate = old
-
-    def test_memory_is_injected_into_later_chapter_prompt(self):
-        memory = {"version": 1, "dst": "vi", "chapters": {
-            "1": {"summary": "Earlier summary", "notes": [
-                {"kind": "term", "subject": "Hero", "value": "Dung si", "quote": "q"}]},
-            "2": {"summary": "Current summary", "notes": [
-                {"kind": "term", "subject": "Villain", "value": "Ke ac", "quote": "q"}]},
-        }}
-        prompts = []
-
-        def fake(model, system, user, temperature, max_tokens, timeout,
-                 json_mode=False, provider="openrouter",
-                 openrouter_delay=0.0, deepseek_delay=0.0):
-            prompts.append((system, user))
-            items = json.loads(user)["b"]
-            return json.dumps({"t": ["[VI] " + s for s in items]})
-
-        old = te.translate
-        te.translate = fake
-        try:
-            book = {"entries": {"c2.xhtml": b"<html><body><p>Later chapter.</p></body></html>"}}
-            te.translate_document(book, "c2.xhtml", _doc_args(no_cache=True), "", "", "",
-                                  memory_text=te.memory_for_chapter(memory, 2, "vi"))
-        finally:
-            te.translate = old
-        self.assertTrue(prompts)
-        system, user = prompts[0]
-        ctx = json.loads(user)["ctx"]
-        self.assertIn("Earlier summary", ctx)
-        self.assertIn("Dung si", ctx)
-        self.assertNotIn("Current summary", ctx)
-        self.assertNotIn("Ke ac", ctx)
-        # Dynamic memory stays out of the system prompt so its prefix stays cached.
-        self.assertNotIn("Earlier summary", system)
-        self.assertNotIn("Dung si", system)
-
-    def test_main_writes_meta_and_manifest_without_secrets(self):
-        import sys
-        with tempfile.TemporaryDirectory() as tmp:
-            old_cwd = os.getcwd()
-            old_argv, old_tr = sys.argv, te.translate
-            os.chdir(tmp)
-            systems = []
-            try:
-                te.make_sample("sample_en.epub", "en")
-
-                def fake(model, system, user, temperature, max_tokens, timeout,
-                         json_mode=False, provider="openrouter",
-                         openrouter_delay=0.0, deepseek_delay=0.0):
-                    systems.append((system, user))
-                    if "Build continuity notes" in system:
-                        src = user.split("SOURCE:\n", 1)[1].split("\n\nTRANSLATION:", 1)[0]
-                        quote = " ".join(src.split())[:40]
-                        return json.dumps({"summary": "Tóm tắt mẫu", "notes": [
-                            {"kind": "term", "subject": "Sample", "value": "Mẫu",
-                             "quote": quote}]})
-                    items = json.loads(user)["b"]
-                    return json.dumps({"t": ["[VI] " + s for s in items]})
-
-                te.translate = fake
-                sys.argv = ["translate_epub.py", "sample_en.epub", "--no-qa-chapter",
-                            "--out", "out.epub"]
-                te.main()
-                cache_dir = os.path.join(tmp, "sample_en_vi_cache")
-                meta = te._read_json(os.path.join(cache_dir, "OEBPS__chap1.xhtml.meta.json"))
-                self.assertEqual(meta["prompt_version"], te.PROMPT_VERSION)
-                manifest_path = os.path.join(cache_dir, "manifest.json")
-                self.assertTrue(os.path.isfile(manifest_path))
-                manifest = te._read_json(manifest_path, {})
-                self.assertEqual(manifest["input"], "sample_en.epub")
-                blob = json.dumps({**meta, **manifest})
-                self.assertNotIn("sk-or", blob)
-                self.assertNotIn("api_key", blob.lower())
-
-                sys.argv = ["translate_epub.py", "sample_en.epub", "--update-memory"]
-                te.main()
-                memory_path = os.path.join(cache_dir, "memory.json")
-                self.assertTrue(os.path.isfile(memory_path))
-                self.assertEqual(len(te.load_memory(memory_path)["chapters"]), 2)
-
-                systems.clear()
-                sys.argv = ["translate_epub.py", "sample_en.epub", "--no-qa-chapter",
-                            "--out", "out2.epub", "--no-cache", "--memory", memory_path]
-                te.main()
-                self.assertTrue(any("EARLIER CHAPTER MEMORY" in u and "Tóm tắt mẫu" in u
-                                    for s, u in systems))
-                self.assertTrue(os.path.isfile(os.path.join(tmp, "out2.manifest.json")))
-            finally:
-                os.chdir(old_cwd)
-                sys.argv = old_argv
-                te.translate = old_tr
-
-
 class TestPromptCacheSplit(unittest.TestCase):
     def test_dynamic_context_stays_out_of_system_prompt(self):
         calls = []
@@ -2021,18 +1807,16 @@ class TestPromptCacheSplit(unittest.TestCase):
         old = te.translate
         te.translate = fake
         try:
-            for mem in ("Earlier summary A", "Earlier summary B"):
+            for pov in ("POV: Alice", "POV: Bob"):
                 te.translate_document(
                     {"entries": {"c.xhtml": b"<html><body><p>Hello world.</p></body></html>"}},
                     "c.xhtml", _doc_args(no_cache=True), "", "Cast rules", "Cast hint",
-                    "", memory_text=mem, chapter_context="POV: Alice")
+                    "", chapter_context=pov)
         finally:
             te.translate = old
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0][0], calls[1][0])
-        self.assertNotIn("Earlier summary A", calls[0][0])
         self.assertNotIn("POV: Alice", calls[0][0])
-        self.assertIn("Earlier summary A", calls[0][1]["ctx"])
         self.assertIn("POV: Alice", calls[0][1]["ctx"])
         self.assertIn("Cast rules", calls[0][0])
 
@@ -2329,40 +2113,6 @@ class TestQaBlockFix(unittest.TestCase):
         self.assertEqual((html, err), (src, None))
         self.assertIn("placeholder mismatch", note)
 
-
-class TestMemoryEnhancements(unittest.TestCase):
-    def test_valid_range_filter_and_budget_compaction(self):
-        memory = {"version": 1, "dst": "vi", "chapters": {
-            "1": {"summary": "s1", "notes": [
-                {"kind": "address", "subject": "A → B", "value": "old self",
-                 "quote": "q", "valid_to": 2},
-                {"kind": "term", "subject": "T", "value": "V", "quote": "q",
-                 "valid_from": 3},
-            ]},
-            "2": {"summary": "s2", "notes": []},
-        }}
-        out2 = te.memory_for_chapter(memory, 2, "vi")
-        self.assertIn("old self", out2)
-        self.assertNotIn("T: V", out2)
-        out3 = te.memory_for_chapter(memory, 3, "vi")
-        self.assertNotIn("old self", out3)
-        self.assertIn("T: V", out3)
-
-        old_budget = te.MEMORY_TEXT_CHARS
-        try:
-            te.MEMORY_TEXT_CHARS = 300
-            big = {"version": 1, "dst": "vi", "chapters": {
-                "1": {"summary": "sum", "notes": [
-                    {"kind": "term", "subject": f"Term{i}", "value": "x" * 20,
-                     "quote": "q"} for i in range(18)
-                ]},
-            }}
-            out = te.memory_for_chapter(big, 2, "vi")
-            self.assertIn("Term", out)
-            self.assertLess(len(out), 400)
-            self.assertLessEqual(out.count("- [term]"), 4)
-        finally:
-            te.MEMORY_TEXT_CHARS = old_budget
 
 class TestPolishAndRobustness(unittest.TestCase):
     def test_polish_accepts_guarded_and_keeps_pre_polish(self):

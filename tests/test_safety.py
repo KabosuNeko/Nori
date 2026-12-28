@@ -488,3 +488,13 @@ class TestNoWastedCalls(InTempDir):
             self.assertNotEqual(code, 0)
             self.assertIn("style.css", err)
             self.assertEqual(sent, [])
+
+
+class TestManifest(InTempDir):
+    def test_run_records_the_book_and_no_key(self):
+        make_book(self.path("goc.epub"))
+        with mock.patch.object(te, "OPENROUTER_KEYS", ["sk-or-secret"]):
+            run_main(self.path("goc.epub"))
+        manifest = te._read_json(self.path("goc_vi_cache", "manifest.json"))
+        self.assertEqual((manifest["input"], manifest["documents"]["spine"]), ("goc.epub", 2))
+        self.assertNotIn("sk-or", json.dumps(manifest))
