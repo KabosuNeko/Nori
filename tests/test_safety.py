@@ -91,7 +91,8 @@ class TestDeclaredEncoding(InTempDir):
         return result, text
 
     def test_declared_encodings_reach_the_model_and_the_book_intact(self):
-        for declared, codec in (("utf-16", "utf-16"), ("gb2312", "gb18030"), ("Shift_JIS", "cp932")):
+        for declared, codec in (("utf-16", "utf-16"), ("gb2312", "gb18030"), ("Shift_JIS", "cp932"),
+                                ("iso-2022-jp", "iso-2022-jp")):
             with self.subTest(declared):
                 source = page("<p>清晨、雪が Snow fell.</p>",
                               declaration=f"<?xml version='1.0' encoding='{declared}'?>").encode(codec)
@@ -278,6 +279,13 @@ class TestReviewOnlyReports(InTempDir):
         self.assertIn("không nhận", note)
         self.review(bad, model=lazy)
         self.assertEqual(self.sent, [])
+
+    def test_a_later_hand_edit_is_never_translated_over(self):
+        self.review(self.OLD)
+        edited = "<p>Anh chào cô ấy.</p>"
+        html, note, _err = self.review(edited)
+        self.assertEqual((html, self.cached, self.sent), (edited, edited, []))
+        self.assertIn("lint", note)
 
     def test_glossary_and_length_guesses_are_left_to_the_agent(self):
         with mock.patch.object(te, "lint_chapter", return_value=[

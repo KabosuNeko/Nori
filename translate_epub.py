@@ -358,16 +358,17 @@ def decode_page(data: bytes) -> str:
         as_utf8 = data.decode("utf-8")
     except UnicodeDecodeError:
         as_utf8 = None
-    if codec == "utf-8" or (as_utf8 is not None and as_utf8.isascii()):
+    if codec == "utf-8":
         if as_utf8 is None:
             raise ValueError("không phải UTF-8" + (" như đã khai báo" if declared else ", và trang không khai báo bảng mã"))
         return as_utf8
-    if as_utf8 is not None:
-        raise ValueError(f"khai báo {name} nhưng đọc bằng UTF-8 cũng được")
     try:
-        return data.decode(codec)
+        text = data.decode(codec)
     except (LookupError, UnicodeDecodeError):
         raise ValueError(f"không đọc được bằng bảng mã đã khai báo {name}") from None
+    if as_utf8 is not None and as_utf8 != text and "\x1b" not in as_utf8:
+        raise ValueError(f"khai báo {name} nhưng đọc bằng UTF-8 cũng được")
+    return text
 
 
 def normalize_encoding(book: dict) -> None:
@@ -4100,7 +4101,11 @@ def review_chapter(book, doc, html, args, glossary_text, cast_text, cast_hint, i
         lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text, anchors_text)
         write_lint_report(args.cache_dir, doc, lint)
         broken = technical_errors(lint)
-        if broken and not os.path.exists(base + ".qa_state.json"):
+        # Written once per translation: later damage comes from a hand edit, and
+        # translating the chapter again would throw the other edits away.
+        first_look = not os.path.exists(base + ".qa_state.json")
+        outcome = "không cần"
+        if broken and first_look:
             fixed, reason = _retry_technical(book, doc, html, args, glossary_text, cast_text, cast_hint,
                                              instructions_text, broken, memory_text, anchors_text)
             if fixed:
@@ -4110,7 +4115,9 @@ def review_chapter(book, doc, html, args, glossary_text, cast_text, cast_hint, i
                 lint = lint_chapter(src_html, html, args.src, args.dst, glossary_text, anchors_text)
                 write_lint_report(args.cache_dir, doc, lint)
             notes.append(f"tự dịch lại {len(broken)} lỗi kỹ thuật" + (f": không nhận, {reason}" if reason else ""))
-            _write_json(base + ".qa_state.json", {"version": QA_STATE_VERSION, "auto_fix": reason or "fixed"})
+            outcome = reason or "đã sửa"
+        if first_look:
+            _write_json(base + ".qa_state.json", {"version": QA_STATE_VERSION, "auto_fix": outcome})
         if lint_high(lint):
             notes.append(f"lint {len(lint_high(lint))} HIGH")
         if args.qa_chapter and not any(os.path.exists(base + end) for end in (".qa.json", ".qa.md")):
