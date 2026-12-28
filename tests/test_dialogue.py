@@ -1,5 +1,7 @@
 """Finding speech in any quotes, and listing it for an agent to read."""
+import re
 import unittest
+from unittest import mock
 
 from helpers import BookCase, make_book, page
 
@@ -62,11 +64,13 @@ class TestDialogue(BookCase):
         self.assertNotIn("từ20", out)
 
     def test_narration_that_uses_an_address_word_is_apart(self):
-        out = self.show("<p>a</p><p>b</p><p>c</p>", "<p>Tao đi về.</p><p>Anh ta và tôi đi.</p><p>Tôi đi.</p>")
+        out = self.show("<p>a</p><p>b</p><p>c</p>", "<p>Tao đi về.</p><p>Anh và mình, nhíu mày, mày mò.</p><p>Tôi đi.</p>")
         self.assertRegex(out, r"(?s)Lời kể.*\[1\] Tao đi về\.")
         self.assertNotIn("[2]", out)
         self.assertNotIn("[3]", out)
-        self.assertIn("0 lời thoại có đại từ / 0 lời thoại, 1 chỗ ở lời kể", out)
+        self.assertIn("0 lời thoại có đại từ / 0 lời thoại, 1 khối lời kể cần xem", out)
+        out = self.run_command(dialogue.main, self.dir / "sach", "1", "--narration")[1]
+        self.assertIn("[2] Anh và mình, nhíu …", out)
 
     def test_speech_that_lost_its_quotes_is_still_listed(self):
         self.assertIn("[1] “I go.”\n    Tôi đi.\n    (bản dịch không có ngoặc kép)", self.show("<p>“I go.”</p>", "<p>Tôi đi.</p>"))
@@ -76,6 +80,32 @@ class TestDialogue(BookCase):
         self.assertIn("KHÔNG GHÉP ĐƯỢC", out)
         self.assertIn("2 khối gốc, 1 khối dịch", out)
         self.assertIn("“Tôi đi.” “Mày.”", out)
+
+    def test_a_long_chapter_comes_in_parts_that_say_how_to_go_on(self):
+        speech_ = ["“Tôi một.”", "“Tôi hai.”", "“Tôi ba.", "Tôi bốn.", "Tôi năm.”", "“Tôi sáu.”"]
+        html = "".join(f"<p>{text}</p>" for text in speech_)
+        with mock.patch.object(dialogue, "PART", 60):
+            outputs, part = [self.show(html, html)], 1
+            while "CÒN NỮA" in outputs[-1]:
+                part += 1
+                self.assertIn(f"nori dialogue {self.dir / 'sach'} 1 --part {part}", outputs[-1].splitlines()[-1])
+                self.assertNotIn("Hết chương", outputs[-1])
+                outputs.append(self.run_command(dialogue.main, self.dir / "sach", "1", "--part", part)[1])
+            self.assertEqual(self.run_command(dialogue.main, self.dir / "sach", "1", "--part", part + 1)[0], 2)
+        heads = [re.search(r"phần (\d)/(\d), khối (\d)-(\d)", out) for out in outputs]
+        self.assertEqual([h[1] for h in heads], [str(n + 1) for n in range(len(outputs))])
+        self.assertEqual({h[2] for h in heads}, {str(len(outputs))})
+        self.assertEqual([h[3] for h in heads][1:], [str(int(h[4]) + 1) for h in heads][:-1])
+        self.assertEqual("".join(re.findall(r"^\[(\d)\]", "\n".join(outputs), re.M)), "123456")
+        # Blocks 3 to 5 are one speech.
+        self.assertTrue(any(all(f"[{n}]" in out for n in "345") for out in outputs))
+        self.assertGreater(len(outputs), 2)
+        self.assertIn("Hết chương 1: 6 lời thoại", outputs[-1])
+
+    def test_the_next_chapter_waits_when_it_does_not_fit(self):
+        with mock.patch.object(dialogue, "PART", 60):
+            out = self.show("<p>“I go home.”</p>", "<p>“Tôi đi về nhà.”</p>", "1-2")
+        self.assertRegex(out, r"Hết chương 1(?s:.*)CÒN NỮA.* 2\n$")
 
     def test_untranslated_and_unknown_chapters(self):
         self.assertIn("Chương 2: chưa dịch", self.show("<p>a</p>", "<p>b</p>", "1-2"))

@@ -119,10 +119,12 @@ Có lỗi thì sửa rồi chạy lại từ đầu vòng.
    .venv/bin/python -m nori dialogue books/<ten> <số chương>
    ```
 
-   Lệnh in mọi lời thoại có đại từ cạnh câu gốc, `[số]` là thứ tự khối; phần cuối là chỗ lời kể có "tao", "anh",
-   "mình". Nó không biết ai nói và không chấm. Với mỗi lời thoại: ai nói với ai, rồi so với `cast.txt`, cả hai chiều.
+   Lệnh in mọi lời thoại có đại từ cạnh câu gốc, `[số]` là thứ tự khối; phần cuối là chỗ lời kể có "tao", "mày".
+   Chương dài được chia phần: còn dòng `CÒN NỮA` thì chạy đúng lệnh nó in ra để đọc phần kế. Lệnh không biết ai nói
+   và không chấm. Với mỗi lời thoại: ai nói với ai, rồi so với `cast.txt`, cả hai chiều.
    Hay sai nhất ở: tin nhắn, lúc cãi nhau, câu nói một mình, nói về người đang đứng đó ở ngôi ba, và ngay sau khi quan
-   hệ đổi. Xong chương nào ghi ngay chương đó vào `books/<ten>/xung-ho.md`, kể cả chương 0 lời thoại:
+   hệ đổi. Rà đủ mọi phần, tới dòng `Hết chương`, mới ghi chương đó vào
+   `books/<ten>/xung-ho.md`, kể cả chương 0 lời thoại:
 
    ```text
    |Chương|Lời thoại có đại từ|Chỗ sai|
