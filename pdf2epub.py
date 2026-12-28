@@ -522,6 +522,8 @@ def convert_each(directory: str, series: str, sort_date: bool, cover: bool) -> N
         base = re.sub(r'[\\/:*?"<>|]', "", book_title)
         base = re.sub(r"\s{2,}", " ", base).strip(" .")
         out = os.path.join(directory, base + ".epub")
+        if os.path.lexists(out):
+            sys.exit(f"LỖI: file đã tồn tại: {out}")
         convert_single(pdf_path, out, cover, title=book_title)
         print(f"  → {base}.epub")
 
@@ -556,6 +558,11 @@ def main() -> None:
 
     if not os.path.exists(args.input):
         sys.exit(f"LỖI: Không tìm thấy '{args.input}'.")
+
+    if args.out:
+        inputs = list_pdfs(args.input) if os.path.isdir(args.input) else [args.input]
+        if os.path.realpath(args.out) in {os.path.realpath(path) for path in inputs}:
+            sys.exit(f"LỖI: '{args.out}' sẽ ghi đè file đầu vào.")
 
     if os.path.isdir(args.input):
         if args.each:

@@ -392,6 +392,15 @@ def normalize_encoding(book: dict) -> None:
         raise ValueError("không chắc bảng mã, sửa khai báo encoding trong bản chép rồi chạy lại: " + "; ".join(uncertain))
 
 
+def refuse_overwrite(out: str, *inputs) -> None:
+    """ValueError when writing `out` would replace one of the inputs, whatever the path looks like."""
+    for path in filter(None, inputs):
+        same = os.path.samefile(out, path) if os.path.exists(out) and os.path.exists(path) \
+            else os.path.realpath(out) == os.path.realpath(path)
+        if same:
+            raise ValueError(f"{out} sẽ ghi đè file đầu vào {path}; chọn tên khác")
+
+
 def _replace_retry(src: str, dst: str) -> None:
     """os.replace with retries for transient Windows file locks (AV/indexer)."""
     for attempt in range(8):
@@ -3581,6 +3590,10 @@ def main():
     load_sidecars(args)
 
     out = args.out or f"{os.path.splitext(args.input)[0]}_{dst}.epub"
+    try:
+        refuse_overwrite(out, args.input, *(getattr(args, kind) for kind in SIDECAR_KINDS))
+    except ValueError as e:
+        p.error(str(e))
     if not args.cache_dir and not args.no_cache:
         args.cache_dir = f"{os.path.splitext(args.input)[0]}_{dst}_cache"
 

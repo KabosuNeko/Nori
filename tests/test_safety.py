@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -172,3 +174,50 @@ class TestMarkupSurvives(InTempDir):
         run_main(self.path("a.epub"), "--cache-dir", self.path("c"), "--out", self.path("v.epub"))
         with zipfile.ZipFile(self.path("v.epub")) as z:
             self.assertIn(b"viewBox", z.read("OEBPS/chap1.xhtml"))
+
+
+class TestInputIsNeverOverwritten(InTempDir):
+    def setUp(self):
+        super().setUp()
+        self.book = self.path("a.epub")
+        make_book(self.book)
+        with open(self.book, "rb") as f:
+            self.before = f.read()
+
+    def spellings(self):
+        os.symlink(self.book, self.path("link.epub"))
+        os.link(self.book, self.path("hard.epub"))
+        os.symlink(self.dir, self.path("folder"))
+        return (self.book, self.path("link.epub"), self.path("hard.epub"), self.path("folder", "a.epub"),
+                os.path.relpath(self.book), self.path("folder", "..", os.path.basename(self.dir), "a.epub"))
+
+    def test_translate_refuses_every_spelling_before_calling_the_model(self):
+        for out in self.spellings():
+            for flags in ((), ("--dry-run",)):
+                with self.subTest(out=out, flags=flags):
+                    sent = []
+                    code, _out, err = run_main(self.book, "--out", out, *flags, model=fake_model(sent))
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("ghi đè", err)
+                    self.assertEqual(sent, [])
+                    with open(self.book, "rb") as f:
+                        self.assertEqual(f.read(), self.before)
+
+    def test_support_files_are_inputs_too(self):
+        with open(self.path("glossary.txt"), "w", encoding="utf-8") as f:
+            f.write("night\tđêm\n")
+        code, _out, err = run_main(self.book, "--out", self.path("glossary.txt"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("ghi đè", err)
+
+    def test_check_script_refuses_when_the_result_is_the_original(self):
+        script = os.path.join(os.path.dirname(te.__file__), ".agents", "skills", "format-epub", "kiem_tra.py")
+        os.rename(self.book, self.path("goc.epub"))
+        os.symlink("goc.epub", self.path("sau.epub"))
+        with zipfile.ZipFile(self.path("goc.epub")) as z:
+            z.extractall(self.path("work"))
+        run = subprocess.run([sys.executable, script, self.dir], capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("ghi đè", run.stderr)
+        with open(self.path("goc.epub"), "rb") as f:
+            self.assertEqual(f.read(), self.before)

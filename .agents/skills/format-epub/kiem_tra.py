@@ -107,6 +107,10 @@ def main() -> int:
     punctuation = "--da-chuan-dau-cau" in pages
     pages = [p for p in pages if not p.startswith("--")]
     before, after, shots = folder / "goc.epub", folder / "sau.epub", folder / "anh"
+    try:
+        te.refuse_overwrite(str(after), str(before))
+    except ValueError as e:
+        sys.exit(f"LỖI: {e}")
     pack(folder / "work", after)
     # Old screenshots would show a package that no longer exists.
     shutil.rmtree(shots, ignore_errors=True)
