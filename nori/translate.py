@@ -13,16 +13,15 @@ from bs4 import BeautifulSoup
 
 from nori import model
 from nori.cache import read_chapter, save_chapter
+from nori.chunks import build_chunks, rejoin_split_blocks
 from nori.epub import Book
 from nori.files import sha256
 from nori.markup import (
     ANY_TOKEN_RE,
-    build_chunks,
     mask_source_markers,
     parse_page,
     protect_inline,
     protect_source_markers,
-    rejoin_split_blocks,
     rewrite_block,
     visible_text,
     visible_without_brackets,

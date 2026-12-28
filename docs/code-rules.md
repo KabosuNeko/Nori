@@ -9,7 +9,8 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 |Phần|File|Đọc thêm|
 |---|---|---|
 |Đọc, ghi, kiểm tra gói EPUB, bảng mã|`epub.py`| |
-|HTML thành chữ gửi model và ngược lại, chia đoạn|`markup.py`|"Đừng phá" bên dưới|
+|HTML thành chữ gửi model và ngược lại|`markup.py`|"Đừng phá" bên dưới|
+|Chia chương thành các đoạn gửi, nhận ra ngắt cảnh|`chunks.py`|"Đừng phá" bên dưới|
 |Gọi API, key, chi phí|`model.py`|[providers.md](providers.md)|
 |Prompt, dịch một chương|`translate.py`|[providers.md](providers.md)|
 |glossary, cast, instructions|`support.py`|[support-files.md](../.agents/skills/translate-epub/support-files.md)|

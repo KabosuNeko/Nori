@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nori.markup import CJK_RE
+from nori.chunks import CJK_RE
 
 GLOSSARY_POLICIES = {
     "hard_locked": "=> {} (hard_locked: use exactly)",

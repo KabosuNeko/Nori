@@ -9,9 +9,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from nori.cache import LINT, chapter_file, read_chapter
+from nori.chunks import is_scene_break
 from nori.epub import Book
 from nori.files import write_json
-from nori.markup import SOURCE_MARKER_RE, is_scene_break, parse_page
+from nori.markup import SOURCE_MARKER_RE, parse_page
 
 # Vietnamese text has no business containing these; names must be romanized.
 _SCRIPTS = {

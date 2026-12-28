@@ -9,11 +9,10 @@ from pathlib import Path
 from nori import model
 from nori.cache import BEFORE_RETRY, PAGE, REVIEW, STATE, chapter_file
 from nori.check import SENTENCE_END_RE, foreign_scripts, high, lint_chapter, save_lint, technical
+from nori.chunks import SCENE_BREAK_RE, count_words
 from nori.files import write_json, write_text
 from nori.markup import (
-    SCENE_BREAK_RE,
     SOURCE_MARKER_RE,
-    count_words,
     parse_page,
     placeholder_ids,
     protect_inline,
