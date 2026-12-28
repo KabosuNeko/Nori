@@ -17,6 +17,9 @@ _cache/
 # Dịch phẩm đã hoàn thành (không commit — lớn + bản quyền)
 Translated/
 
+# Kho sách và nhật ký (bản quyền, repo này công khai)
+/Epub/
+
 # Sách và ảnh dùng để thử (bản quyền)
 books/
 *.pdf
