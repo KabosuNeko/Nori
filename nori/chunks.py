@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from bs4 import NavigableString
+from bs4 import BeautifulSoup, NavigableString, Tag
 
 from nori.markup import INLINE_TAGS, is_hidden
 
@@ -22,110 +22,80 @@ def count_words(text: str) -> int:
     return sum(1 for tok in text.split() if not CJK_RE.search(tok)) + len(CJK_RE.findall(text))
 
 
-def _split_tag_parts(tag, soup, max_chars: int, max_words: int) -> list:
-    """Split one tag into same-tag parts bounded by both limits.
+def _measure(node) -> tuple[int, int]:
+    text = node.get_text(" ")
+    return len(text), count_words(text)
 
-    Text is cut between words (sentence boundary first). An inline subtree
-    that alone blows a limit is split recursively, so a long italic letter or
-    span-wrapped passage cannot become one oversized request.
+
+def _cut(text: str, max_chars: int, max_words: int) -> tuple[str, str]:
+    """(what fits, the rest), cut after the last whole sentence that fits, else between words."""
+    words = text.split(" ")
+    if len(words) == 1 and (len(text) > max_chars or count_words(text) > max_words):
+        # Japanese and Chinese have no spaces to cut at.
+        window = text[: min(max_chars, max_words)]
+        ends = [m.end() for m in re.finditer(r"[。！？….!?]", window)]
+        at = ends[-1] if ends else len(window)
+        return text[:at], text[at:]
+    length = count = 0
+    fitting = 1  # a word too long for the limit goes alone
+    sentence = 0
+    for taken, word in enumerate(words, 1):
+        length += bool(length) + len(word)
+        if (count and count + count_words(word) > max_words) or length > max_chars:
+            break
+        count += count_words(word)
+        fitting = taken
+        if _SENT_END_RE.search(word):
+            sentence = taken
+    taken = sentence or fitting
+    return " ".join(words[:taken]), " ".join(words[taken:])
+
+
+def _split_tag(tag: Tag, soup: BeautifulSoup, max_chars: int, max_words: int) -> list[Tag]:
+    """The content of `tag` in copies of it that each stay inside both limits.
+
+    An inline tag too long by itself is split the same way, so a long letter in
+    italics does not become one oversized request.
     """
     parts = []
-    cur = soup.new_tag(tag.name)
-    cur.attrs = dict(tag.attrs)
-    cur_len = cur_w = 0
+    length = count = 0
 
-    def flush():
-        nonlocal cur, cur_len, cur_w
-        parts.append(cur)
-        cur = soup.new_tag(tag.name)
-        cur.attrs = dict(tag.attrs)
-        cur_len = cur_w = 0
+    def new_part():
+        nonlocal length, count
+        parts.append(soup.new_tag(tag.name, attrs=dict(tag.attrs)))
+        length = count = 0
 
-    def add_text(text):
-        nonlocal cur_len, cur_w
-        if cur_len and (cur_len >= max_chars or (max_words and cur_w >= max_words)):
-            flush()
-        while text:
-            words = text.split(" ")
-            limit_w = max_words - cur_w if (max_words and cur_w) else (max_words or 10**9)
-            limit_c = max(1, max_chars - cur_len)
-            if len(words) == 1 and (len(words[0]) > limit_c or count_words(words[0]) > limit_w):
-                # Whitespace-free text (CJK) splits(" ") into one giant
-                # "word"; cut it by characters, preferring the last
-                # sentence-ending mark inside the window.
-                n_cut = max(1, min(limit_w, limit_c))
-                ends = [mm.end() for mm in re.finditer(r"[。！？….!?]", words[0][:n_cut])]
-                if ends:
-                    n_cut = ends[-1]
-                cur.append(words[0][:n_cut])
-                cur_len += n_cut
-                cur_w += n_cut
-                text = words[0][n_cut:]
-            else:
-                take, best = 0, 0
-                acc_w = acc_c = 0
-                for wd in words:
-                    nw = acc_w + count_words(wd)
-                    nc = acc_c + (1 if acc_c else 0) + len(wd)
-                    if (acc_w and nw > limit_w) or nc > limit_c:
-                        break
-                    acc_w, acc_c = nw, nc
-                    take += 1  # noqa: SIM113  it also stays 0 when the first word does not fit
-                    if _SENT_END_RE.search(wd):
-                        best = take
-                if best:
-                    # Cut at the last whole sentence inside the limit
-                    # instead of mid-sentence, so no sentence is split
-                    # across two requests (context stays intact).
-                    take = best
-                    acc_w = acc_c = 0
-                    for wd in words[:take]:
-                        acc_w += count_words(wd)
-                        acc_c += (1 if acc_c else 0) + len(wd)
-                if take == 0:
-                    take = 1
-                    acc_w, acc_c = count_words(words[0]), len(words[0])
-                cur.append(" ".join(words[:take]))
-                cur_len += acc_c + 1
-                cur_w += acc_w
-                text = " ".join(words[take:])
-            if not text:
-                break
-            flush()
-
+    new_part()
     for child in list(tag.children):
         if isinstance(child, str):
-            if not is_hidden(child):
-                add_text(child)
+            rest = "" if is_hidden(child) else str(child)
+            if rest and length and (length >= max_chars or count >= max_words):
+                new_part()
+            while rest:
+                piece, rest = _cut(rest, max(1, max_chars - length), max_words - count)
+                parts[-1].append(piece)
+                length += len(piece.lstrip(" ")) + 1
+                count += count_words(piece)
+                if rest:
+                    new_part()
             continue
-        child_text = child.get_text(" ", strip=False)
-        child_len = len(child_text)
-        child_w = count_words(child_text)
-        if child.name in INLINE_TAGS and (child_len > max_chars or (max_words and child_w > max_words)):
-            for part in _split_tag_parts(child, soup, max_chars, max_words):
-                part_len = len(part.get_text(" ", strip=False))
-                part_w = count_words(part.get_text(" ", strip=False))
-                if cur_len and (cur_len + part_len > max_chars or (max_words and cur_w + part_w > max_words)):
-                    flush()
-                cur.append(part)
-                cur_len += part_len
-                cur_w += part_w
-            continue
-        if cur_len and (cur_len + child_len > max_chars or (max_words and cur_w + child_w > max_words)):
-            flush()
-        cur.append(child)
-        cur_len += child_len
-        cur_w += child_w
-    if cur.contents and (cur.get_text(" ", strip=True) or cur.find_all(True)):
-        parts.append(cur)
-    if not parts:
-        parts.append(cur)
+        chars, words = _measure(child)
+        too_long = child.name in INLINE_TAGS and (chars > max_chars or words > max_words)
+        for piece in _split_tag(child, soup, max_chars, max_words) if too_long else [child]:
+            chars, words = _measure(piece)
+            if length and (length + chars > max_chars or count + words > max_words):
+                new_part()
+            parts[-1].append(piece)
+            length += chars
+            count += words
+    if len(parts) > 1 and not (parts[-1].get_text(strip=True) or parts[-1].find(True)):
+        parts.pop()
     return parts
 
 
-def _split_block(block, soup, max_chars: int, max_words: int) -> list:
+def _split_block(block: Tag, soup: BeautifulSoup, max_chars: int, max_words: int) -> list[Tag]:
     """Split one oversized block into same-tag parts spliced into the soup."""
-    parts = _split_tag_parts(block, soup, max_chars, max_words)
+    parts = _split_tag(block, soup, max_chars, max_words)
     block.insert_after(*parts)
     block.decompose()
     for part in parts[1:]:
@@ -186,24 +156,24 @@ def build_chunks(blocks: list, max_chars: int, max_words: int = 0, soup=None) ->
     exceeds them, even for one huge paragraph. The word limit is what bounds
     CJK sources, where every character counts as a word.
     """
+    max_words = max_words or 10**9
     chunks, cur, cur_len, cur_words = [], [], 0, 0
     for b in blocks:
-        n = len(b.get_text(" ", strip=False))
-        w = count_words(b.get_text(" ", strip=False))
+        n, w = _measure(b)
         if is_scene_break(b) and not cur and chunks:
             # Keep the divider with the scene it closes instead of sending it
             # as a standalone request (the previous block already closed the
             # chunk because it is followed by a divider).
             chunks[-1].append(b)
             continue
-        if (n > max_chars or (max_words and w > max_words)) and soup is not None:
+        if (n > max_chars or w > max_words) and soup is not None:
             if cur:
                 chunks.append(cur)
                 cur, cur_len, cur_words = [], 0, 0
             for part in _split_block(b, soup, max_chars, max_words):
                 chunks.append([part])
             continue
-        if cur and (cur_len + n > max_chars or (max_words and cur_words + w > max_words)):
+        if cur and (cur_len + n > max_chars or cur_words + w > max_words):
             chunks.append(cur)
             cur, cur_len, cur_words = [], 0, 0
         cur.append(b)
