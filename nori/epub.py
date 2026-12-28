@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import os
 import posixpath
 import re
-import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path
 from urllib.parse import unquote
 
-from nori.files import FILE_ERRORS, replace
+from nori.files import FILE_ERRORS, replacing
 
 HTML_ENDINGS = (".xhtml", ".html", ".htm")
 MIMETYPE = b"application/epub+zip"
@@ -191,12 +188,8 @@ def structure_problems(path) -> list[str]:
 
 
 def write_epub(book: Book, out, changed: dict) -> None:
-    """Write beside `out`, check the result, then move it into place."""
-    folder = Path(out).absolute().parent
-    folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp-epub-", suffix=".epub", dir=folder)
-    os.close(fd)
-    try:
+    """Checked before it takes the place of `out`."""
+    with replacing(out) as tmp:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             for name in sorted(book.entries, key=lambda name: name != "mimetype"):
                 # A fixed date: the same book gives the same file.
@@ -208,7 +201,3 @@ def write_epub(book: Book, out, changed: dict) -> None:
         problems = structure_problems(tmp)
         if problems:
             raise ValueError("gói EPUB hỏng: " + "; ".join(problems))
-        replace(tmp, out)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise

@@ -122,7 +122,7 @@ class TestPdf2EpubSplit(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.p2e.build_epub("T", "", [("Ch", ["text"])], None, out)
             self.assertEqual(out.read_bytes(), b"old")
-            self.assertFalse(any(Path(tmp).glob(".tmp-epub-*")))
+            self.assertFalse(any(Path(tmp).glob(".tmp-*")))
 
     def test_existing_files_are_never_written_over(self):
         with tempfile.TemporaryDirectory() as tmp:

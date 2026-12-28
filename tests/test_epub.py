@@ -113,7 +113,7 @@ class TestWrites(unittest.TestCase):
             with self.assertRaises(ValueError):
                 epub.write_epub(bad, out, {})
             self.assertFalse(out.exists())
-            self.assertFalse(any(Path(tmp).glob(".tmp-epub-*")))
+            self.assertFalse(any(Path(tmp).glob(".tmp-*")))
 
     def test_not_an_epub_says_what_is_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

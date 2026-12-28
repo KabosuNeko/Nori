@@ -10,16 +10,14 @@ Không ghi đè file đã có. Cần cài thêm: uv sync --extra pdf
 import argparse
 import collections
 import html
-import os
 import re
 import statistics
 import sys
-import tempfile
 import uuid
 from pathlib import Path
 
 from nori.compare import shared_start
-from nori.files import replace
+from nori.files import replacing
 
 try:
     import pymupdf
@@ -270,16 +268,8 @@ def build_epub(title: str, author: str, chapters, cover: bytes | None, out_path:
     spine += epub_items  # the items themselves, so ebooklib writes the ids of the manifest
     book.spine = spine
 
-    folder = out_path.absolute().parent
-    folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp-epub-", suffix=".epub", dir=folder)
-    os.close(fd)
-    try:
+    with replacing(out_path) as tmp:
         epub.write_epub(tmp, book, {})
-        replace(tmp, out_path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
 
 
 def convert_single(pdf_path: Path, out_path: Path) -> None:

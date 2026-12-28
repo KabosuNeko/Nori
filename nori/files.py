@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from collections.abc import Generator
 from pathlib import Path
 
 # What an unreadable or unwritable file raises; __main__ turns it into one line.
@@ -43,19 +45,26 @@ def replace(src, dst) -> None:
             os.close(folder)
 
 
-def write_text(path, text: str) -> None:
+@contextlib.contextmanager
+def replacing(path) -> Generator[Path]:
+    """A temporary file beside `path`, moved into its place only when the block ends without an error."""
     folder = Path(path).absolute().parent
     folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=folder)
+    fd, name = tempfile.mkstemp(prefix=".tmp-", dir=folder)
+    os.close(fd)
+    tmp = Path(name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-            f.flush()
+        yield tmp
+        with tmp.open("r+b") as f:
             os.fsync(f.fileno())
         replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)  # gone when only the last fsync failed
-        raise
+    finally:
+        tmp.unlink(missing_ok=True)  # already gone after the rename
+
+
+def write_text(path, text: str) -> None:
+    with replacing(path) as tmp:
+        tmp.write_text(text, encoding="utf-8")
 
 
 def write_json(path, data) -> None:
