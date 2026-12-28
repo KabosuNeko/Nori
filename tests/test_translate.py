@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 from helpers import BookCase, FakeModel, chunk_words, page
 
 from nori import check, markup, translate
-from nori.model import Backend, BackendError, BackendUnusable
+from nori.model import AnswerCut, Backend, BackendError, BackendUnusable
 from nori.support import parse_glossary
 from nori.translate import CONTEXT_PREFIX, HINT_PREFIX, translate_chapter, translate_chunk
 
@@ -207,6 +207,15 @@ class TestAnswers(unittest.TestCase):
         self.assertNotIn("đoạn trước", sent[2]["ctx"])
         # With one hint per request the second half would have lost it.
         self.assertEqual(sent[2]["b"][1], HINT_PREFIX + "Rule] “Four.”")
+
+    def test_a_cut_answer_halves_at_once_without_waiting(self):
+        self.assertEqual(self.ask(AnswerCut("cắt"), self.echo, sources=["One.", "Two."])[0], "[VI] One.")
+        self.assertEqual([len(json.loads(args[2])["b"]) for args in self.asked], [2, 1, 1])
+        self.sleep.assert_not_called()
+        # A block that is cut even alone fails; the same request is never sent twice.
+        with self.assertRaises(AnswerCut):
+            self.ask(AnswerCut("cắt"))
+        self.assertEqual(len({args[1:] for args in self.asked}), len(self.asked))
 
     def test_a_single_block_is_asked_for_without_json_and_keeps_the_notes(self):
         self.assertEqual(self.ask("not json", "Xin chào", notes="GLOSSARY: x"), ["Xin chào"])

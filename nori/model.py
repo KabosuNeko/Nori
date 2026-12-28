@@ -56,6 +56,10 @@ class BackendError(RuntimeError):
     """A request failed; the next one may work."""
 
 
+class AnswerCut(BackendError):
+    """The answer reached the token limit: the same request would be cut again, a shorter one may fit."""
+
+
 class BackendUnusable(BackendError):
     """No key, no credit, or the run is stopping: every further request would fail too."""
 
@@ -248,9 +252,12 @@ def ask(backend: Backend, system: str, user: str, *, temperature: float = TEMPER
                 raise BackendError(f"{about.label}: trả lời không phải JSON") from e
             account_usage(answer.get("usage"))
             try:
-                content = answer["choices"][0]["message"]["content"]
+                choice = answer["choices"][0]
+                content, reason = choice["message"]["content"], choice.get("finish_reason")
             except (KeyError, IndexError, TypeError):
-                content = None
+                content = reason = None
+            if reason == "length":
+                raise AnswerCut(f"{about.label}: trả lời bị cắt vì quá dài")
             if not isinstance(content, str):
                 raise BackendError(f"{about.label}: trả lời không có chữ: {json.dumps(answer)[:200]}")
             return content

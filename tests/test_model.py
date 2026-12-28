@@ -88,6 +88,15 @@ class TestAsk(unittest.TestCase):
                 self.ask(answer)
             self.assertEqual(len(self.keys), 1)
 
+    def test_an_answer_cut_at_the_length_limit_is_not_an_answer(self):
+        def answer(reason):
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": "nửa câu"}, "finish_reason": reason}],
+                                          "usage": {"completion_tokens": 7}}).encode())
+        with self.assertRaisesRegex(model.AnswerCut, "cắt"):
+            self.ask(answer("length"))
+        self.assertEqual(len(self.keys), 1)
+        self.assertEqual(self.ask(answer("stop")), "nửa câu")
+
     def test_nothing_is_sent_once_the_run_is_stopping(self):
         self.addCleanup(model.STOP.clear)
         model.STOP.set()

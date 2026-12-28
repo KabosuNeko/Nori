@@ -12,6 +12,8 @@
 - Máy chủ bị khóa ngừng phục vụ model thì lần chạy dừng ở lỗi 404 đầu tiên và nói đổi ở dòng nào. Chọn máy chủ
   khác thì dịch thử một chương trước. `--no-or-lock` để OpenRouter tự chọn, mỗi lượt gọi có thể một nơi.
 - Nhiều key: hết lượt, hết tiền hoặc bị từ chối thì sang key kế. Hết sạch key thì cả lần chạy dừng ngay.
+- Lỗi mạng hoặc 5xx: chờ 5, 15, 45 giây rồi báo lỗi chương đó. Trả lời sai dạng hoặc bị cắt vì quá dài thì chia đôi
+  đoạn rồi gửi lại, xuống tới từng khối.
 - Suy luận (reasoning) phải tắt trong request: nó ăn hết phần trả lời và có thể trả về chữ rỗng.
 - Thêm provider: một mục trong `PROVIDERS`, và nhánh tắt suy luận trong `request_body()`.
 

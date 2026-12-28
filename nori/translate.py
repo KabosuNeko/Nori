@@ -15,7 +15,7 @@ from nori.markup import (
     ANY_TOKEN_RE, build_chunks, mask_source_markers, parse_page, protect_inline, protect_source_markers,
     rejoin_split_blocks, rewrite_block, visible_text, visible_without_brackets,
 )
-from nori.model import Backend, BackendError, BackendUnusable
+from nori.model import AnswerCut, Backend, BackendError, BackendUnusable
 from nori.support import Support, cast_hint, glossary_notes
 
 # Raise it whenever a prompt or the shape of a request changes: cached chapters then show as outdated.
@@ -203,11 +203,15 @@ def translate_chunk(backend: Backend, system: str, plain_system: str, sources: l
     """Translate the blocks together. An answer that cannot be read halves them, down to one block asked for
     with `plain_system`; a failed request is raised, because asking for less would fail too."""
     ctx = notes_with_tail(notes, tail)
-    answer = ask_patiently(backend, system, request_text(sources, ctx), json_mode=True)
-    items = parse_answer(answer, sources)
-    if items is not None:
-        return clean_translations(items, ctx)
-    print(f"  [cảnh báo] JSON sai dạng, thử lại với đoạn nhỏ hơn {len(sources)} khối: {answer[:120]!r}", file=sys.stderr)
+    try:
+        answer = ask_patiently(backend, system, request_text(sources, ctx), json_mode=True)
+        items = parse_answer(answer, sources)
+        if items is not None:
+            return clean_translations(items, ctx)
+        problem = f"JSON sai dạng: {answer[:120]!r}"
+    except AnswerCut as e:
+        problem = e
+    print(f"  [cảnh báo] {problem}; gửi lại đoạn {len(sources)} khối thành phần nhỏ hơn", file=sys.stderr)
     if len(sources) > 1:
         half = len(sources) // 2
         first = translate_chunk(backend, system, plain_system, sources[:half], notes, tail)
@@ -227,7 +231,7 @@ def ask_patiently(backend: Backend, system: str, user: str, **options) -> str:
     for wait in RETRY_WAITS:
         try:
             return model.ask(backend, system, user, **options)
-        except BackendUnusable:
+        except (AnswerCut, BackendUnusable):
             raise
         except BackendError as e:
             print(f"  [cảnh báo] {e}; thử lại sau {wait} giây", file=sys.stderr)
