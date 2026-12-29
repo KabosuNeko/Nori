@@ -1,4 +1,4 @@
-"""File writes that survive a crash, shared by every command."""
+"""File writes that survive a crash, and the report of a file that cannot be used, shared by every command."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
@@ -14,8 +15,17 @@ import zlib
 from collections.abc import Generator
 from pathlib import Path
 
-# What an unreadable or unwritable file raises; __main__ turns it into one line.
+# What an unreadable or unwritable file raises; call() turns it into one line.
 FILE_ERRORS = (OSError, ValueError, ET.ParseError, zipfile.BadZipFile, zlib.error, EOFError)
+
+
+def call(command, argv: list) -> int:
+    """The one place that reports a file no command could use."""
+    try:
+        return command(argv) or 0
+    except FILE_ERRORS as e:
+        print(f"LỖI: {e}", file=sys.stderr)
+        return 1
 
 
 def refuse_overwrite(out, *inputs) -> None:

@@ -35,7 +35,7 @@ nằm trong code. Không hardcode chuyện riêng của một bộ truyện.
 - Ghi file qua `write_text`, `write_json` hoặc `write_epub`; loại file khác thì dùng `files.replacing`. Chúng ghi file
   tạm rồi mới thay. Lệnh nào
   nhận đường dẫn kết quả thì gọi `refuse_overwrite` trước.
-- File không đọc hay ghi được thì để lỗi bay lên `__main__.call`: nó in một dòng `LỖI` và trả mã 1. Chỉ bắt lại
+- File không đọc hay ghi được thì để lỗi bay lên `files.call`: nó in một dòng `LỖI` và trả mã 1. Chỉ bắt lại
   để thêm bước kế. Gọi sai thì `parser.error`, mã 2.
 - Output cho agent: ngắn, mã thoát đúng, lỗi thì nói sai gì, ở đâu, làm gì tiếp.
 - Tắt một luật của ruff hay ty (`noqa`, `ty: ignore`, `pyproject.toml`) thì ghi lý do ngay cạnh.

@@ -14,10 +14,9 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from nori import compare
-from nori.__main__ import call
 from nori.chunks import is_scene_break
 from nori.epub import HTML_ENDINGS, read_epub
-from nori.files import is_recorded, refuse_overwrite, sha256, write_json
+from nori.files import call, is_recorded, refuse_overwrite, sha256, write_json
 from nori.punctuation import fix_page
 
 ROOT = Path(__file__).resolve().parents[1]

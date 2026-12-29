@@ -91,6 +91,17 @@ class TestFileErrors(BookCase):
         self.assertIn("LỖI: không phải EPUB", err)
         self.assertRegex(out, "TỔNG KẾT\n.*So chữ và ảnh: LỆCH")
 
+    def test_pack_finishes_its_report_on_a_source_it_cannot_read(self):
+        make_book(self.source)
+        with zipfile.ZipFile(self.source) as z:
+            z.extractall(self.folder / "work")
+        self.source.write_bytes(b"khong phai zip")
+        code, out, err = self.nori("pack", self.folder)
+        self.assertEqual((code, err.count("LỖI: không phải EPUB")), (1, 1), err)
+        self.assertRegex(
+            out, "TỔNG KẾT\n.*So chữ và ảnh: LỆCH.*\n  Bố cục: ĐẠT\n.*EPUBCheck: .*\n.*Bản gốc không đổi: "
+        )
+
     def test_a_wrong_call_is_still_code_2(self):
         make_book(self.source)
         for argv in (("retranslate", self.folder, "9"), ("dialogue", self.folder, "9"), ("pack", self.folder), ("x",)):

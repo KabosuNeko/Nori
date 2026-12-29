@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from nori import __main__, compare, epub, repair
+from nori import compare, epub, files, repair
 
 PNG = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 600, 900) + b"\x08\x02\0\0\0"
 CONTAINER = (
@@ -60,7 +60,7 @@ class RepairCase(unittest.TestCase):
     def run_cli(self, *argv):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = __main__.call(repair.main, [str(a) for a in (self.src, *argv)])
+            code = files.call(repair.main, [str(a) for a in (self.src, *argv)])
         return code, buf.getvalue()
 
     def apply(self):
@@ -365,7 +365,7 @@ class TestCompare(RepairCase):
         make_epub(self.out, after, **(after_kw or {}))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = __main__.call(compare.main, [str(self.src), str(self.out)])
+            code = files.call(compare.main, [str(self.src), str(self.out)])
         return code, buf.getvalue()
 
     def test_layout_changes_still_match(self):
@@ -439,7 +439,7 @@ class TestCompare(RepairCase):
                 make_epub(self.out, {"a.xhtml": page(f"<p>{after}</p>")})
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
-                    code = __main__.call(compare.main, [str(self.src), str(self.out), "--ignore-punctuation"])
+                    code = files.call(compare.main, [str(self.src), str(self.out), "--ignore-punctuation"])
                 self.assertEqual(code, expected, buf.getvalue())
 
     def test_reordered_spine_does_not_match(self):
