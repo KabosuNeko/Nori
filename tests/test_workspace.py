@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-import time
 import unittest
 import zipfile
 from unittest import mock
@@ -90,10 +89,11 @@ class TestStatus(FolderCase):
 
     def test_what_changed_afterwards_reopens_a_step(self):
         self.test_a_translation_from_the_first_file_to_the_format_folder()
-        later = time.time() + 5
+        later = (self.folder / "translated.epub").stat().st_mtime + 5
         os.utime(self.folder / "source_vi_cache" / "OEBPS__chap1.xhtml.html", (later, later))
         self.assertIn("dựng lại từ cache", self.next_step())
         self.write("glossary.txt", text="letter\tlá thư\n")
+        later = workspace.marks(self.folder)["approved"][0] + 5
         os.utime(self.folder / "glossary.txt", (later, later))
         self.assertIn("hỏi lần một", self.next_step())
         self.assertIn("cũ: chương 2, đổi glossary", self.shown)
@@ -114,7 +114,7 @@ class TestStatus(FolderCase):
         self.run_command(pack.main, self.folder)
         self.assertNotIn("chưa chạy", self.next_step())
         page = self.folder / "work" / "OEBPS" / "chap1.xhtml"
-        later = time.time() + 5
+        later = (self.folder / "formatted.epub").stat().st_mtime + 5
         os.utime(page, (later, later))
         self.next_step()
         self.assertIn("work/ sửa sau lần kiểm tra cuối", self.shown)

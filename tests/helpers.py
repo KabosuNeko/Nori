@@ -13,7 +13,7 @@ from unittest import mock
 
 from sample import make_sample
 
-from nori import __main__, model
+from nori import files, model
 from nori.epub import Book
 from nori.model import Backend
 from nori.support import Support, parse_cast, parse_glossary
@@ -94,7 +94,7 @@ class BookCase(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with (fake or FakeModel()).active(), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
-                code = __main__.call(main, [str(a) for a in argv])
+                code = files.call(main, [str(a) for a in argv])
             except SystemExit as e:
                 code = e.code or 0
         return code, out.getvalue(), err.getvalue()
