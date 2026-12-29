@@ -44,6 +44,25 @@ class TestPunctuation(unittest.TestCase):
         self.assertFalse(punctuation.fix_block(soup.p, collections.Counter()))
         self.assertEqual(soup.p.get_text(), "“Đi”, cô nói. “Về đi")
 
+    def test_edges_of_a_block_across_its_nodes(self):
+        edge, quote, space = "khoảng trắng đầu, cuối đoạn", "ngoặc kép", "khoảng trắng cứng, khoảng trắng thừa"
+        cases = (
+            ("<p></p>", "<p></p>", {}),
+            ("<p><img/></p>", "<p><img/></p>", {}),
+            ("<p> </p>", "<p></p>", {edge: 1}),
+            ("<p><b> </b><i>\n </i></p>", "<p><b></b><i></i></p>", {space: 1, edge: 1}),
+            ("<p><b> Đi</b> thôi<i>. </i></p>", "<p><b>Đi</b> thôi<i>.</i></p>", {edge: 2}),
+            ('<p>Cậu nói: <i>"Đi"</i> rồi về.</p>', "<p>Cậu nói: <i>“Đi”</i> rồi về.</p>", {quote: 2}),
+            ('<p><i>"Đi</i> thôi<b>"</b> </p>', "<p><i>“Đi</i> thôi<b>”</b></p>", {quote: 2, edge: 1}),
+        )
+        for before, after, expected in cases:
+            with self.subTest(before):
+                soup = punctuation.BeautifulSoup(before, "html.parser")
+                counts = collections.Counter()
+                self.assertTrue(punctuation.fix_block(soup.p, counts))
+                self.assertEqual(str(soup.p), after)
+                self.assertEqual(counts, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

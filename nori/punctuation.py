@@ -42,6 +42,12 @@ class Text:
         owner = self.chars[start][1] if start < len(self.chars) else len(self.nodes) - 1
         self.chars[start:end] = [(c, owner) for c in new]
 
+    def strip(self) -> int:
+        """Drop the spaces at both ends; how many there were."""
+        string = str(self)
+        self.chars = self.chars[len(string) - len(string.lstrip(" ")) : len(string.rstrip(" "))]
+        return len(string) - len(self.chars)
+
     def save(self):
         for i, node in enumerate(self.nodes):
             node.replace_with(NavigableString("".join(c for c, owner in self.chars if owner == i)))
@@ -115,7 +121,7 @@ def _quotes(text, counts):
     closing = {i for i, is_open in plan if not is_open}
     for i, is_open in reversed(plan):
         new = "“" if is_open else "”"
-        if text.chars[i][0] != new:
+        if string[i] != new:
             text.replace(i, i + 1, new)
             counts["ngoặc kép"] += 1
         now = str(text)
@@ -139,7 +145,7 @@ def _quotes(text, counts):
 
 def fix_block(block, counts) -> bool:
     text = Text(block)
-    if not text.chars:
+    if not str(text):
         return True
     for label, pattern, new in RULES:
         _sub(text, label, pattern, new, counts)
@@ -159,10 +165,8 @@ def fix_block(block, counts) -> bool:
     paired = _quotes(text, counts)
     if not paired:
         _curl_obvious(text, counts)
-    for at_end in (True, False):
-        while text.chars and text.chars[-1 if at_end else 0][0] == " ":
-            del text.chars[-1 if at_end else 0]
-            counts["khoảng trắng đầu, cuối đoạn"] += 1
+    if cut := text.strip():
+        counts["khoảng trắng đầu, cuối đoạn"] += cut
     text.save()
     return paired
 
